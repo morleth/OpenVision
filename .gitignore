@@ -69,3 +69,13 @@ fabric.properties
 
 # Claude Code
 .claude/
+
+# Personal Windows installation material; never push these.
+.private/
+dist/
+*.p12
+*.p8
+*.mobileprovision
+*.cer
+__pycache__/
+*.pyc

@@ -1,0 +1,86 @@
+# Personal Windows build and installation
+
+This branch adds packaging tools only. The Swift application and its dependencies remain at
+upstream v2.15.0, commit `e6bed12ad6f305c364ced30038c4c5b909533278`.
+
+## Current verification boundary
+
+The upstream CI built this commit successfully with Xcode 26.6. This branch's workflow has
+not yet run. No IPA from this workflow has been installed, signed, or tested on a phone.
+An unsigned IPA is an input to a signer; opening it on an iPhone will not install it.
+
+## Build without personal credentials
+
+1. Authenticate GitHub CLI interactively; never paste a token into chat or a command argument.
+2. Create a public fork of `rayl15/OpenVision` under the user's own account.
+3. Point `origin` at that fork, retain `upstream`, and push `setup/windows-cloud-build`.
+4. Ensure the workflow file is present on the fork's default branch (GitHub requires this
+   for manual dispatch). Enable Actions in the fork if GitHub asks.
+5. Run **Actions → Personal unsigned IPA → Run workflow**, selecting this setup branch.
+6. Download the artifact before its one-day expiry. Verify its IPA SHA-256 against
+   `build-manifest.json` and `SHA256SUMS.txt`. Keep the manifest with the app version.
+
+The workflow runs on standard `macos-26` and rejects private repositories. Public runner
+compute is free; artifact/storage allowances still apply. It uses short retention and no
+package cache. Do not enable paid runners or increase billing budgets.
+
+It mirrors upstream's `build-for-testing`, using Debug configuration for the first baseline, and packages the
+device `.app` with `ditto` to preserve bundles and resources. It compiles the test target
+but cannot execute hardware tests. No personal data or API keys belong in GitHub secrets
+for this workflow. Resolved package versions and the exact source commit are recorded in
+the artifact; upstream currently ignores `Package.resolved`, so later fresh builds may
+resolve newer versions of dependencies with version ranges.
+
+## Configure Meta locally before signing
+
+`Config.xcconfig` and `OpenVision/Config/Config.swift` were copied from their examples and
+are ignored by Git. They still contain placeholders, and the Swift defaults contain no keys.
+
+Once Apple signing has established the actual Team ID, update the ignored `Config.xcconfig`:
+
+- `DEVELOPMENT_TEAM`: the Team ID of the Apple account actually signing the app.
+- `PRODUCT_BUNDLE_IDENTIFIER`: a stable unique identifier; register exactly this in Meta.
+- `META_APP_ID`: the app's numeric ID from Wearables Developer Center.
+- `CLIENT_TOKEN`: full `AR|APP_ID|TOKEN` value. This is embedded in the app by design;
+  keep personal builds private. This is not a Meta account password or app secret.
+- `APP_LINK_URL_SCHEME`: `openvision`, matching the Meta app configuration.
+
+Run from the repository, using existing directories and a new output filename:
+
+```powershell
+python scripts/prepare_ipa.py path/to/OpenVision-unsigned.ipa .private/OpenVision-personal.ipa
+```
+
+Codex can run this after the user enters values privately. The script changes only the
+app's Info.plist, preserves every other ZIP member, and does not print configuration values.
+It rejects signed/provisioned archives and simulator builds. This operation is deliberately
+before signing: modifying a signed Info.plist invalidates the signature.
+
+## Windows signing: candidate route, not yet proven for this app
+
+Use the official Sideloadly Windows release with the installed Apple drivers. The user must
+enter Apple credentials/2FA into the vendor's sign-in UI. The computer signs and provisions
+the application with that user's own account. Do not send Apple passwords, provider API
+keys, signing certificates, or provisioning profiles to GitHub or chat.
+
+Before the glasses build, verify all of these on the actual phone:
+
+1. USB pairing succeeds and the iPhone trusts this PC.
+2. The generic unsigned app can be signed, installed, trusted, and launched.
+3. Record the actual signing Team ID and final bundle ID without exporting private keys.
+4. Check whether the provisioning profile allows the app's increased-memory entitlement.
+   Do not silently strip it or claim large MLX models work without it. Cloud/Apple models
+   may provide a baseline if the entitlement is unavailable; document any packaging change.
+5. Configure Meta with the final Team ID, bundle ID, and camera access; prepare the personal
+   IPA locally and sign again. If the signer changes the bundle ID, keep all IDs consistent.
+6. Validate glasses registration and a real camera session. Compilation alone is insufficient.
+
+Free personal provisioning expires after seven days. Sideloadly can refresh through the PC;
+the PC need not stay on while the app is used, but periodic refresh needs an available
+computer. Use the same Apple account and bundle ID for updates. Test data/Keychain retention
+before assuming updates preserve it. Do not delete the installed app as an update procedure.
+
+If personal signing or Meta registration fails, diagnose the actual error first. Paid Apple
+membership with CI signing/ad-hoc provisioning or TestFlight is a possible fallback, requiring
+explicit purchase approval and a properly registered device/profile or App Store Connect setup.
+Cloud Mac rental alone does not provide signing credentials or solve device provisioning.

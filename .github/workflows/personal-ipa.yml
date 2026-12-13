@@ -1,0 +1,118 @@
+name: Personal unsigned IPA
+
+# Deliberately manual: builds consume no minutes until requested.
+# This produces an input for a signer, not an installable signed application.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: personal-ipa-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # Match the successful v2.15.0 upstream CI toolchain.
+  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+
+jobs:
+  build:
+    if: github.event.repository.private == false
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Require a public repository for free hosted compute
+        env:
+          VISIBILITY: ${{ github.event.repository.visibility }}
+        run: |
+          test "$VISIBILITY" = public || {
+            echo 'This workflow is restricted to public repositories to avoid private-runner charges.'
+            exit 1
+          }
+
+      - name: Provide generic configuration without credentials
+        run: |
+          cp Config.xcconfig.example Config.xcconfig
+          cp OpenVision/Config/Config.swift.example OpenVision/Config/Config.swift
+
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          xcrun --find metal
+
+      - name: Compile app and test bundle for an iOS device
+        # Mirrors upstream CI. This compiles tests; it does not execute them.
+        # Swift macros and the MLX package build plugin execute on this isolated runner.
+        run: |
+          set -o pipefail
+          mkdir -p dist
+          xcodebuild build-for-testing \
+            -project OpenVision.xcodeproj \
+            -scheme OpenVision \
+            -configuration Debug \
+            -destination 'generic/platform=iOS' \
+            -clonedSourcePackagesDirPath .spm \
+            -derivedDataPath DerivedData \
+            -skipPackagePluginValidation \
+            -skipMacroValidation \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY= \
+            DEVELOPMENT_TEAM= \
+            | tee dist/build.log | xcbeautify --renderer github-actions
+
+      - name: Package unsigned device app and record dependency versions
+        run: |
+          set -euo pipefail
+          app=DerivedData/Build/Products/Debug-iphoneos/OpenVision.app
+          test -d "$app"
+          test -f "$app/OpenVision"
+          mkdir -p dist/package/Payload
+          ditto "$app" dist/package/Payload/OpenVision.app
+          (cd dist/package && ditto -c -k --keepParent Payload ../OpenVision-unsigned.ipa)
+          rm -r dist/package
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, subprocess
+          root = pathlib.Path('dist')
+          ipa = root / 'OpenVision-unsigned.ipa'
+          resolved = list(pathlib.Path('OpenVision.xcodeproj').rglob('Package.resolved'))
+          (root / 'build-manifest.json').write_text(json.dumps({
+              'commit': os.environ['GITHUB_SHA'],
+              'run_url': os.environ['GITHUB_SERVER_URL'] + '/' + os.environ['GITHUB_REPOSITORY'] + '/actions/runs/' + os.environ['GITHUB_RUN_ID'],
+              'xcode': subprocess.check_output(['xcodebuild', '-version'], text=True).strip(),
+              'signed': False,
+              'tests_executed': False,
+              'ipa_sha256': hashlib.sha256(ipa.read_bytes()).hexdigest(),
+              'resolved_packages': [json.loads(p.read_text()) for p in resolved],
+          }, indent=2))
+          PY
+          shasum -a 256 dist/OpenVision-unsigned.ipa > dist/SHA256SUMS.txt
+
+      - name: Upload unsigned IPA
+        uses: actions/upload-artifact@v7
+        with:
+          name: OpenVision-unsigned-${{ github.sha }}
+          path: |
+            dist/OpenVision-unsigned.ipa
+            dist/build-manifest.json
+            dist/SHA256SUMS.txt
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+
+      - name: Upload diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: personal-build-diagnostics
+          path: |
+            dist/build.log
+            DerivedData/Logs/Build/*.xcactivitylog
+          retention-days: 1
+          if-no-files-found: ignore
