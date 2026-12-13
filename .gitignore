@@ -27,6 +27,7 @@ Podfile.lock
 .build/
 .swiftpm/
 Package.resolved
+!.ci/Package.resolved
 
 # Carthage
 Carthage/Build/

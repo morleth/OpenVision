@@ -40,24 +40,31 @@ jobs:
           cp Config.xcconfig.example Config.xcconfig
           cp OpenVision/Config/Config.swift.example OpenVision/Config/Config.swift
 
+      - name: Restore verified Swift dependency versions
+        run: |
+          mkdir -p OpenVision.xcodeproj/project.xcworkspace/xcshareddata/swiftpm
+          cp .ci/Package.resolved OpenVision.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+
       - name: Show toolchain
         run: |
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
           xcrun --find metal
 
-      - name: Compile app and test bundle for an iOS device
-        # Mirrors upstream CI. This compiles tests; it does not execute them.
+      - name: Compile app for installation on an iOS device
+        # Build only the application. build-for-testing embeds XCTest bundles/runtimes.
+        # Upstream CI separately compiles the test target; device tests remain manual.
         # Swift macros and the MLX package build plugin execute on this isolated runner.
         run: |
           set -o pipefail
           mkdir -p dist
-          xcodebuild build-for-testing \
+          xcodebuild build \
             -project OpenVision.xcodeproj \
             -scheme OpenVision \
             -configuration Debug \
             -destination 'generic/platform=iOS' \
             -clonedSourcePackagesDirPath .spm \
+            -onlyUsePackageVersionsFromResolvedFile \
             -derivedDataPath DerivedData \
             -skipPackagePluginValidation \
             -skipMacroValidation \
@@ -73,6 +80,7 @@ jobs:
           app=DerivedData/Build/Products/Debug-iphoneos/OpenVision.app
           test -d "$app"
           test -f "$app/OpenVision"
+          test ! -d "$app/PlugIns/OpenVisionTests.xctest"
           mkdir -p dist/package/Payload
           ditto "$app" dist/package/Payload/OpenVision.app
           (cd dist/package && ditto -c -k --keepParent Payload ../OpenVision-unsigned.ipa)

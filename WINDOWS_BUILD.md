@@ -5,8 +5,11 @@ upstream v2.15.0, commit `e6bed12ad6f305c364ced30038c4c5b909533278`.
 
 ## Current verification boundary
 
-The upstream CI built this commit successfully with Xcode 26.6. This branch's workflow has
-not yet run. No IPA from this workflow has been installed, signed, or tested on a phone.
+The initial workflow successfully built v2.15.0 with Xcode 26.6 in run 49169974721. Its
+build-for-testing output also contained test-host bundles; these were removed locally only
+after confirming the app binaries do not link those test runtimes. The revised workflow
+uses `xcodebuild build` so future packages contain only the installation app. No IPA has yet
+been signed, installed or tested on the phone.
 An unsigned IPA is an input to a signer; opening it on an iPhone will not install it.
 
 ## Build without personal credentials
@@ -24,12 +27,13 @@ The workflow runs on standard `macos-26` and rejects private repositories. Publi
 compute is free; artifact/storage allowances still apply. It uses short retention and no
 package cache. Do not enable paid runners or increase billing budgets.
 
-It mirrors upstream's `build-for-testing`, using Debug configuration for the first baseline, and packages the
-device `.app` with `ditto` to preserve bundles and resources. It compiles the test target
-but cannot execute hardware tests. No personal data or API keys belong in GitHub secrets
-for this workflow. Resolved package versions and the exact source commit are recorded in
-the artifact; upstream currently ignores `Package.resolved`, so later fresh builds may
-resolve newer versions of dependencies with version ranges.
+It uses `xcodebuild build` with Debug configuration, and packages the device `.app` with
+`ditto` to preserve bundles and resources. Upstream CI separately compiles the test target;
+device tests are manual. No personal data or API keys belong in GitHub secrets for this
+workflow. The successful first build's 16 resolved dependencies are saved in
+`.ci/Package.resolved` and restored with `-onlyUsePackageVersionsFromResolvedFile` to avoid
+silent dependency drift. Update this lock deliberately when changing dependency versions.
+The exact source commit and resolved packages are also recorded in every artifact.
 
 ## Configure Meta locally before signing
 
@@ -82,9 +86,11 @@ Before the glasses build, verify all of these on the actual phone:
 1. USB pairing succeeds and the iPhone trusts this PC.
 2. The generic unsigned app can be signed, installed, trusted, and launched.
 3. Record the actual signing Team ID and final bundle ID without exporting private keys.
-4. Check whether the provisioning profile allows the app's increased-memory entitlement.
-   Do not silently strip it or claim large MLX models work without it. Cloud/Apple models
-   may provide a baseline if the entitlement is unavailable; document any packaging change.
+4. Sideloadly's custom-entitlements control requires Patreon. The user chose standard signing
+   for the first baseline. The source's increased-memory entitlement remains unchanged, but
+   unsigned compilation does not embed signing entitlements. Do not claim large MLX models
+   have an increased memory allowance until the real signature/profile has been inspected.
+   Apple Intelligence and cloud models are the initial baseline.
 5. Configure Meta with the final Team ID, bundle ID, and camera access; prepare the personal
    IPA locally and sign again. If the signer changes the bundle ID, keep all IDs consistent.
 6. Validate glasses registration and a real camera session. Compilation alone is insufficient.
