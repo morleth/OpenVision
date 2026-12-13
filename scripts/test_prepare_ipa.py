@@ -36,7 +36,8 @@ class PrepareIPATests(unittest.TestCase):
                 "CFBundleExecutable": "OpenVision",
                 "CFBundleIdentifier": "com.yourcompany.openvision",
                 "CFBundleSupportedPlatforms": [platform],
-                "MWDAT": {"ExistingFlag": True},
+                "MWDAT": {"ExistingFlag": True, "MetaAppID": "PLACEHOLDER",
+                          "ClientToken": "PLACEHOLDER", "TeamID": "PLACEHOLDER"},
             }, fmt=plistlib.FMT_BINARY))
             executable = zipfile.ZipInfo("Payload/OpenVision.app/OpenVision")
             executable.create_system = 3
