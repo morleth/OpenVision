@@ -43,7 +43,7 @@ def read_config(path):
     return values
 
 
-def prepare(source, destination, config):
+def prepare(source, destination, config, developer_mode=False):
     source, destination = Path(source).resolve(), Path(destination).resolve()
     if source == destination or destination.exists():
         raise ValueError("Choose a new output path; input and existing files are never overwritten")
@@ -79,12 +79,19 @@ def prepare(source, destination, config):
                 "CFBundleURLName": config["PRODUCT_BUNDLE_IDENTIFIER"],
                 "CFBundleURLSchemes": [config["APP_LINK_URL_SCHEME"]],
             }]
-            app_info.setdefault("MWDAT", {}).update({
-                "MetaAppID": config["META_APP_ID"],
-                "ClientToken": config["CLIENT_TOKEN"],
-                "TeamID": config["DEVELOPMENT_TEAM"],
-                "AppLinkURLScheme": config["APP_LINK_URL_SCHEME"] + "://",
-            })
+            wearables = app_info.setdefault("MWDAT", {})
+            if developer_mode:
+                # Meta's portal explicitly says not to set production credentials
+                # for Developer Mode. Keep the required custom-scheme callback.
+                for key in ("MetaAppID", "ClientToken", "TeamID"):
+                    wearables.pop(key, None)
+            else:
+                wearables.update({
+                    "MetaAppID": config["META_APP_ID"],
+                    "ClientToken": config["CLIENT_TOKEN"],
+                    "TeamID": config["DEVELOPMENT_TEAM"],
+                })
+            wearables["AppLinkURLScheme"] = config["APP_LINK_URL_SCHEME"] + "://"
             new_info = plistlib.dumps(app_info, fmt=plistlib.FMT_BINARY, sort_keys=False)
             handle, temporary = tempfile.mkstemp(prefix=".openvision-", suffix=".ipa", dir=destination.parent)
             os.close(handle)
@@ -108,14 +115,28 @@ def main():
     parser.add_argument("input", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--config", type=Path, default=Path("Config.xcconfig"))
+    parser.add_argument("--developer-mode", action="store_true",
+                        help="Omit Meta production credentials; requires Meta AI Developer Mode on the phone")
+    parser.add_argument("--bundle-id", help="Stable bundle ID for Developer Mode preparation")
+    parser.add_argument("--url-scheme", default="openvision")
     arguments = parser.parse_args()
     try:
-        digest = prepare(arguments.input, arguments.output, read_config(arguments.config))
+        if arguments.developer_mode:
+            if not re.fullmatch(r"[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+){2,}", arguments.bundle_id or ""):
+                raise ValueError("Developer Mode needs a valid bundle ID")
+            if not re.fullmatch(r"[A-Za-z][A-Za-z0-9+.-]*", arguments.url_scheme):
+                raise ValueError("Invalid callback scheme")
+            config = {"PRODUCT_BUNDLE_IDENTIFIER": arguments.bundle_id,
+                      "APP_LINK_URL_SCHEME": arguments.url_scheme}
+        else:
+            config = read_config(arguments.config)
+        digest = prepare(arguments.input, arguments.output, config, arguments.developer_mode)
     except (ValueError, OSError, zipfile.BadZipFile, plistlib.InvalidFileException):
         # Never include exception payloads from a plist or config: they can contain credentials.
         parser.exit(1, "Preparation failed. Check the unsigned device IPA, configuration format, and a new output path. No values were logged.\n")
     print(json.dumps({"status": "prepared, still unsigned", "sha256": digest,
-                      "privacy": "Contains Meta configuration. Keep private and sign locally."}, indent=2))
+                      "mode": "Meta Developer Mode" if arguments.developer_mode else "Meta project credentials",
+                      "privacy": "Sign locally. Keep credential-configured builds private."}, indent=2))
 
 
 if __name__ == "__main__":

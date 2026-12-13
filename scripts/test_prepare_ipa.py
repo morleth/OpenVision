@@ -103,6 +103,16 @@ class PrepareIPATests(unittest.TestCase):
         with zipfile.ZipFile(self.output) as output:
             self.assertEqual(output.read(entry), b"test")
 
+    def test_developer_mode_removes_production_credentials_keeps_callback(self):
+        self.make_ipa()
+        prepare(self.source, self.output, self.config, developer_mode=True)
+        with zipfile.ZipFile(self.output) as output:
+            info = plistlib.loads(output.read(self.info_name))
+            self.assertEqual(info["MWDAT"]["AppLinkURLScheme"], "openvision://")
+            for key in ("MetaAppID", "ClientToken", "TeamID"):
+                self.assertNotIn(key, info["MWDAT"])
+            self.assertEqual(info["CFBundleURLTypes"][0]["CFBundleURLSchemes"], ["openvision"])
+
     def test_never_overwrites_existing_output(self):
         self.make_ipa()
         self.output.write_bytes(b"existing private build")

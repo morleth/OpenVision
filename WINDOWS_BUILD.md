@@ -33,6 +33,20 @@ resolve newer versions of dependencies with version ranges.
 
 ## Configure Meta locally before signing
 
+For a personal Developer Mode trial, the current Meta portal says to omit production app
+credentials. Official iOS guidance permits a custom-scheme callback in Developer Mode.
+The helper supports this without reading a credential file:
+
+```powershell
+python scripts/prepare_ipa.py path/to/OpenVision-unsigned.ipa .private/OpenVision-devmode.ipa --developer-mode --bundle-id io.openvision.personal.e5f97db7
+```
+
+Enable Developer Mode in Meta AI first. This packaging mode removes MetaAppID, ClientToken,
+and TeamID from the unsigned app's MWDAT plist and retains `openvision://`. It has offline
+packaging tests only; validate registration on the pinned DAT 0.9.0 before treating it as
+working. The upstream README instead describes a project-credential path, documented below.
+Do not insert invented team IDs or leave `YOUR_*` placeholders as live credentials.
+
 `Config.xcconfig` and `OpenVision/Config/Config.swift` were copied from their examples and
 are ignored by Git. They still contain placeholders, and the Swift defaults contain no keys.
 
