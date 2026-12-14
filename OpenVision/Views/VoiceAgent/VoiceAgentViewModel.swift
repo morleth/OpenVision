@@ -913,10 +913,12 @@ final class VoiceAgentViewModel: ObservableObject {
         let lowerCommand = command.lowercased()
         capturedPhotoPreview = nil
         let gameTurn = UUID()
-        gameVoiceGeneration = gameTurn
 
         // "Start taking notes": handled here, before any backend, so it works the same everywhere.
         if MeetingNotesLogic.isStartCommand(command) {
+            gameVoiceGeneration = gameTurn
+            glassesManager.cancelPhotoCapture()
+            GameScanController.shared.cancel()
             await startMeetingNotes()
             return
         }
@@ -974,6 +976,9 @@ final class VoiceAgentViewModel: ObservableObject {
 
         // Handle live video mode commands
         if isStartLiveCommand {
+            gameVoiceGeneration = gameTurn
+            glassesManager.cancelPhotoCapture()
+            GameScanController.shared.cancel()
             print("[VoiceAgent] Starting live video mode...")
             await startLiveVideoMode()
             return
@@ -992,12 +997,16 @@ final class VoiceAgentViewModel: ObservableObject {
             if visionPhrases.contains(where: { lowerCommand.contains($0) }),
                !lowerCommand.contains("photo") && !lowerCommand.contains("picture") {
                 NSLog("[OV] vision question outside live mode — guiding instead of imageless model call")
+                gameVoiceGeneration = gameTurn
                 speakResponse("I can't see anything right now. Say 'take a photo' for a quick look, or 'start live video' and I'll watch continuously.")
                 return
             }
         }
 
         if isStopLiveCommand {
+            gameVoiceGeneration = gameTurn
+            glassesManager.cancelPhotoCapture()
+            GameScanController.shared.cancel()
             print("[VoiceAgent] Stopping live video mode...")
             await stopLiveVideoMode()
             return
@@ -1032,6 +1041,9 @@ final class VoiceAgentViewModel: ObservableObject {
         }
         lastProcessedCommand = command
         lastProcessedAt = now
+        // A recognizer's duplicate partial/final must not invalidate the original capture.
+        // Advance the ticket only after accepting a distinct command.
+        gameVoiceGeneration = gameTurn
 
         if let game = GameScanController.requestedGame(for: command) {
             agentState = .thinking
