@@ -19,7 +19,9 @@ env:
 jobs:
   build:
     if: github.event.repository.private == false
-    runs-on: macos-26
+    # Standard public Intel runner is free and avoids arm64 capacity delays.
+    # Xcode still cross-compiles the app for arm64 iPhones.
+    runs-on: macos-26-intel
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
