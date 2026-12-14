@@ -138,6 +138,10 @@
 		FCFECBF332943E64812DC931 /* AIBackendSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57A8327E5265287A0C89DE3D /* AIBackendSettingsView.swift */; };
 		FED4796E980F43C3C55F04B0 /* GrokService.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2D074291D5EC56FE593A962 /* GrokService.swift */; };
 		FFFDF7E8B3F8E6A194E1571E /* MLXHuggingFace in Frameworks */ = {isa = PBXBuildFile; productRef = 4169E6A87853A9ECECC3C6E4 /* MLXHuggingFace */; };
+		4CE447A1B1BC2D0C4B06B414 /* GamesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9BA6F4BE58CE5835032FBA87 /* GamesView.swift */; };
+		75057AF20FC963093379A91F /* GamePracticeStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68A1CE3ACCBF66A25A8EBFBB /* GamePracticeStore.swift */; };
+		047A5858480C22854FDF64A3 /* GamePracticeTool.swift in Sources */ = {isa = PBXBuildFile; fileRef = 32CF4AB64B0F1AC7A2D18113 /* GamePracticeTool.swift */; };
+		635FC4B410B5D543D10FD37B /* GamePracticeCore in Frameworks */ = {isa = PBXBuildFile; productRef = 6EC0E19979CEE21539394E8A /* GamePracticeCore */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -280,6 +284,9 @@
 		F3F5F5A8639AA59677E878FB /* MeetingsTool.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingsTool.swift; sourceTree = "<group>"; };
 		F45F55A97C67CC055B44A349 /* ClipboardTool.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipboardTool.swift; sourceTree = "<group>"; };
 		FFDF4A693D2CEB248757FBD3 /* OpenAIService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenAIService.swift; sourceTree = "<group>"; };
+		9BA6F4BE58CE5835032FBA87 /* GamesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenVision/Views/GamesView.swift; sourceTree = SOURCE_ROOT; };
+		68A1CE3ACCBF66A25A8EBFBB /* GamePracticeStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenVision/Services/NativeTools/GamePracticeStore.swift; sourceTree = SOURCE_ROOT; };
+		32CF4AB64B0F1AC7A2D18113 /* GamePracticeTool.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenVision/Services/NativeTools/GamePracticeTool.swift; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -297,6 +304,7 @@
 				67FDB8417ED64F0FF8B576F5 /* HuggingFace in Frameworks */,
 				08440F1603742AB28B2B4815 /* Tokenizers in Frameworks */,
 				CE2920AEAD476DFA9953169C /* KokoroSwift in Frameworks */,
+				635FC4B410B5D543D10FD37B /* GamePracticeCore in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -381,6 +389,9 @@
 				0194EEF861E1966DBDC3B665 /* Settings */,
 				738FAA097CCCDFD54C60C673 /* VoiceAgent */,
 				266032AAD0DF8037A64CAB15 /* MainTabView.swift */,
+				32CF4AB64B0F1AC7A2D18113 /* GamePracticeTool.swift */,
+				68A1CE3ACCBF66A25A8EBFBB /* GamePracticeStore.swift */,
+				9BA6F4BE58CE5835032FBA87 /* GamesView.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -797,6 +808,7 @@
 				CCBF8A11015C4FD6F78FF103 /* HuggingFace */,
 				8F8A2A9D74F79603F186C7B4 /* Tokenizers */,
 				1DCD8AD4861E50005E48943D /* KokoroSwift */,
+				6EC0E19979CEE21539394E8A /* GamePracticeCore */,
 			);
 			productName = OpenVision;
 			productReference = 8601201988376029090B1EAA /* OpenVision.app */;
@@ -831,6 +843,7 @@
 			mainGroup = D9DC12520CB3397EA85B9636;
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
+				E4D6B051A28A3524CE5C7B12 /* XCLocalSwiftPackageReference "Vendor/GamePracticeCore" */,
 				A5A141D31B148DEEEB11F94D /* XCRemoteSwiftPackageReference "FluidAudio" */,
 				F7EEA1ED9999A23C56A77DE0 /* XCRemoteSwiftPackageReference "meta-wearables-dat-ios" */,
 				D98AD91CEE38EF3689DC302C /* XCRemoteSwiftPackageReference "mlx-swift" */,
@@ -961,6 +974,9 @@
 				FCA8B46A222A0C469FF7873B /* KokoroTTSService.swift in Sources */,
 				53C17BBA774E7D3D4E295584 /* LocalAgent.swift in Sources */,
 				CDA89E5AAAF25713C6321971 /* MainTabView.swift in Sources */,
+				047A5858480C22854FDF64A3 /* GamePracticeTool.swift in Sources */,
+				75057AF20FC963093379A91F /* GamePracticeStore.swift in Sources */,
+				4CE447A1B1BC2D0C4B06B414 /* GamesView.swift in Sources */,
 				F08233D6C132FD88B2866800 /* Meeting.swift in Sources */,
 				A73B8535090120390031AD6F /* MeetingDetailView.swift in Sources */,
 				85F89470146860B4C1896C73 /* MeetingNotesController.swift in Sources */,
@@ -1277,6 +1293,10 @@
 			isa = XCLocalSwiftPackageReference;
 			relativePath = "Vendor/kokoro-ios";
 		};
+		E4D6B051A28A3524CE5C7B12 /* XCLocalSwiftPackageReference "Vendor/GamePracticeCore" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Vendor/GamePracticeCore;
+		};
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCRemoteSwiftPackageReference section */
@@ -1379,6 +1399,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = ECA8A07B405261A27FD7625B /* XCRemoteSwiftPackageReference "mlx-swift-lm" */;
 			productName = MLXVLM;
+		};
+		6EC0E19979CEE21539394E8A /* GamePracticeCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = E4D6B051A28A3524CE5C7B12;
+			productName = GamePracticeCore;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

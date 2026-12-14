@@ -59,6 +59,7 @@ final class NativeToolRegistry {
             ClipboardTool(),
             DocumentSearchTool(),
             MeetingsTool(),
+            GamePracticeTool(),
         ]
         var map: [String: NativeTool] = [:]
         for t in all { map[t.name] = t }

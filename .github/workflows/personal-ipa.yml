@@ -53,6 +53,11 @@ jobs:
           xcrun --sdk iphoneos --show-sdk-version
           xcrun --find metal
 
+      - name: Verify local game calculations
+        run: |
+          set -o pipefail
+          mkdir -p dist
+          swift test --package-path Vendor/GamePracticeCore -c release | tee dist/game-tests.log
       - name: Compile app for installation on an iOS device
         # Build only the application. build-for-testing embeds XCTest bundles/runtimes.
         # Upstream CI separately compiles the test target; device tests remain manual.
@@ -76,6 +81,7 @@ jobs:
             DEVELOPMENT_TEAM= \
             | tee dist/build.log | xcbeautify --renderer github-actions
 
+
       - name: Package unsigned device app and record dependency versions
         run: |
           set -euo pipefail
@@ -97,7 +103,8 @@ jobs:
               'run_url': os.environ['GITHUB_SERVER_URL'] + '/' + os.environ['GITHUB_REPOSITORY'] + '/actions/runs/' + os.environ['GITHUB_RUN_ID'],
               'xcode': subprocess.check_output(['xcodebuild', '-version'], text=True).strip(),
               'signed': False,
-              'tests_executed': False,
+              'tests_executed': True,
+              'tests_scope': 'GamePracticeCore Swift package; no physical-device tests',
               'ipa_sha256': hashlib.sha256(ipa.read_bytes()).hexdigest(),
               'resolved_packages': [json.loads(p.read_text()) for p in resolved],
           }, indent=2))
@@ -112,6 +119,7 @@ jobs:
             dist/OpenVision-unsigned.ipa
             dist/build-manifest.json
             dist/SHA256SUMS.txt
+            dist/game-tests.log
           retention-days: 1
           compression-level: 0
           if-no-files-found: error

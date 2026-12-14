@@ -94,6 +94,8 @@ targets:
       # On-device neural TTS (Kokoro).
       - package: KokoroSwift
         product: KokoroSwift
+      - package: GamePracticeCore
+        product: GamePracticeCore
     preBuildScripts:
       - name: "Check Config Files"
         script: |
@@ -104,6 +106,8 @@ targets:
         basedOnDependencyAnalysis: false
 
 packages:
+  GamePracticeCore:
+    path: Vendor/GamePracticeCore
   meta-wearables-dat-ios:
     url: https://github.com/facebook/meta-wearables-dat-ios
     # Pinned EXACTLY — this SDK rewrites its API most releases, so never float (`from:`).

@@ -60,6 +60,7 @@ final class VoiceAgentViewModel: ObservableObject {
     /// Prevents duplicate realtime transcripts from resetting the same conversation twice.
     private var isResettingLiveConversation = false
     private var conversationGeneration = 0
+    private var gameVoiceGeneration = UUID()
     private var backendTurnGeneration = 0
 
     /// Sentence-streaming TTS (Apple only): how many characters of the streamed reply have
@@ -905,6 +906,8 @@ final class VoiceAgentViewModel: ObservableObject {
     private func sendCommand(_ command: String) async {
         let lowerCommand = command.lowercased()
         capturedPhotoPreview = nil
+        let gameTurn = UUID()
+        gameVoiceGeneration = gameTurn
 
         // "Start taking notes": handled here, before any backend, so it works the same everywhere.
         if MeetingNotesLogic.isStartCommand(command) {
@@ -1023,6 +1026,13 @@ final class VoiceAgentViewModel: ObservableObject {
         }
         lastProcessedCommand = command
         lastProcessedAt = now
+
+        // Exact practice commands run locally and bypass model/face routing.
+        if let answer = await GamePracticeStore.shared.handleVoiceCommand(command) {
+            guard gameVoiceGeneration == gameTurn else { return }
+            speakResponse(answer)
+            return
+        }
 
         // Photo requests must reach the selected vision backend before face classification.
         // A local model can remain loaded after switching to a cloud backend, and its face
