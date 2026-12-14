@@ -109,7 +109,7 @@ final class GameScanController: ObservableObject {
 
     func discardReview() {
         review = nil
-        GamePracticeStore.shared.visionReviewPending = false
+        GamePracticeStore.shared.visionReviewPending = busy
     }
 
     static func requestedGame(for command: String) -> PracticeGame? {

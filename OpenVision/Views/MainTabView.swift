@@ -82,7 +82,9 @@ struct MainTabView: View {
                 .tag(Tab.settings)
         }
         .tint(Theme.accent)
-        .sheet(item: $gameScan.review, onDismiss: { gameScan.discardReview() }) { photo in
+        .sheet(item: $gameScan.review, onDismiss: {
+            if gameScan.review == nil { gameScan.discardReview() }
+        }) { photo in
             GameScanReviewView(photo: photo)
         }
         .onChange(of: gameScan.showGames) { _, show in

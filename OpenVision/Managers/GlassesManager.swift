@@ -64,7 +64,7 @@ final class GlassesManager: ObservableObject {
     private var snapshotOwnsCamera = false
     private var photoFailure: String?
     private var photoRequestInFlight = false
-    private let frameImageContext = CIContext()
+    private let frameImageContext = CIContext(options: [.useSoftwareRenderer: true])
 
     // Listener tokens (retained to keep subscriptions active)
     private var registrationTask: Task<Void, Never>?
@@ -398,9 +398,12 @@ final class GlassesManager: ObservableObject {
     }
 
     private func setupStreamListeners(stream: MWDATCamera.Stream, generation: UUID) {
-        stateListenerToken = stream.statePublisher.listen { [weak self] state in
+        stateListenerToken = stream.statePublisher.listen { [weak self, weak stream] _ in
             Task { @MainActor in
-                guard let self, self.streamGeneration == generation else { return }
+                guard let self, let stream, self.streamGeneration == generation else { return }
+                // Read current state after the actor hop; an older queued event must
+                // not overwrite a newer streaming transition.
+                let state = stream.state
                 self.isStreaming = state == .streaming
                 switch state {
                 case .waitingForDevice: self.cameraStatus = "Waiting for glasses camera"
