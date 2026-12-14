@@ -170,7 +170,7 @@ struct GamesView: View {
                     .textInputAutocapitalization(.characters).autocorrectionDisabled()
                 Toggle("Hand is after a split", isOn: $store.session.afterSplit)
                     .onChange(of: store.session.afterSplit) { _, split in if !split { store.session.splitAces = false } }
-                Toggle("Splitting is available", isOn: $store.session.canSplit)
+                Toggle(store.session.splitAces ? "Resplitting aces is available" : "Splitting is available", isOn: $store.session.canSplit)
                 Toggle("Doubling is available", isOn: $store.session.canDouble)
                 if store.session.afterSplit { Toggle("Split ace: one card only", isOn: $store.session.splitAces) }
             }

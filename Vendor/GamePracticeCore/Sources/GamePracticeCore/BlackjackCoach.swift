@@ -46,7 +46,13 @@ public enum BlackjackCoach {
         }
         if total > 21 { return advice("Bust", "The hand is over 21.") }
         if total == 21 { return advice(afterSplit || cards.count > 2 ? "Stand" : "Blackjack", "No further card is needed.") }
-        if splitAces { return advice("Stand", "One card per split ace; resplitting is handled separately.") }
+        if splitAces {
+            guard cards.count == 2, cards.contains(11) else {
+                throw PracticeError.invalid("A restricted split-ace hand has one ace and exactly one drawn card.")
+            }
+            if pair && canSplit { return advice("Split", "Resplitting aces is available for this hand.") }
+            return advice("Stand", "Only one card is allowed on each split ace.")
+        }
         let doubleAllowed = canDouble && cards.count == 2 && (!afterSplit || rules.doubleAfterSplit)
         func doubleOr(_ fallback: String) -> BlackjackAdvice {
             doubleAllowed ? advice("Double", "Basic strategy for this dealer upcard.") : advice(fallback, "Doubling is unavailable for this hand.")

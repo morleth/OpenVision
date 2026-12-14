@@ -120,5 +120,7 @@ final class GamePracticeCoreTests: XCTestCase {
         XCTAssertEqual(try BlackjackCoach.analyze(player: "2 2", dealer: "3", rules: rules).action, "Hit")
         XCTAssertEqual(try BlackjackCoach.analyze(player: "5 6", dealer: "6", rules: rules, afterSplit: true).action, "Hit")
         XCTAssertEqual(try BlackjackCoach.analyze(player: "A 2", dealer: "6", afterSplit: true, splitAces: true).action, "Stand")
+        XCTAssertEqual(try BlackjackCoach.analyze(player: "A A", dealer: "6", afterSplit: true, splitAces: true).action, "Split")
+        XCTAssertEqual(try BlackjackCoach.analyze(player: "A A", dealer: "6", afterSplit: true, canSplit: false, splitAces: true).action, "Stand")
     }
 }
