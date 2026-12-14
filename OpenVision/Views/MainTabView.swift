@@ -13,6 +13,7 @@ struct MainTabView: View {
     // MARK: - State
 
     @State private var selectedTab: Tab = .voice
+    @StateObject private var gameScan = GameScanController.shared
 
     // MARK: - Tab Enum
 
@@ -81,6 +82,12 @@ struct MainTabView: View {
                 .tag(Tab.settings)
         }
         .tint(Theme.accent)
+        .sheet(item: $gameScan.review, onDismiss: { gameScan.discardReview() }) { photo in
+            GameScanReviewView(photo: photo)
+        }
+        .onChange(of: gameScan.showGames) { _, show in
+            if show { selectedTab = .games; gameScan.showGames = false }
+        }
         .onAppear {
             // Customize tab bar appearance for dark mode
             let appearance = UITabBarAppearance()

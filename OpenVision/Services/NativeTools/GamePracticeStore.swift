@@ -44,6 +44,7 @@ final class GamePracticeStore: ObservableObject {
     }
     @Published private(set) var feedback: PracticeFeedback?
     @Published private(set) var busy = false
+    @Published var visionReviewPending = false
     private init() {
         if let data = UserDefaults.standard.data(forKey: Self.storageKey),
            let saved = try? JSONDecoder().decode(PracticeSession.self, from: data) { session = saved }
@@ -81,6 +82,7 @@ final class GamePracticeStore: ObservableObject {
 
     @discardableResult
     func analyze() async -> String {
+        guard !visionReviewPending else { return "Review or discard the scanned photo before asking for a game hint." }
         guard !busy else { return "Game analysis is already running." }
         let snapshot = session
         busy = true

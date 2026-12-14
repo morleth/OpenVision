@@ -4,6 +4,7 @@
 import Foundation
 import SwiftUI
 import CoreMedia
+import CoreImage
 import OSLog
 import MWDATCore
 import MWDATCamera
@@ -42,6 +43,11 @@ final class GlassesManager: ObservableObject {
     /// Error message for UI display
     @Published var errorMessage: String?
 
+    @Published private(set) var cameraStatus = "Camera off"
+    @Published private(set) var receivedFrameCount = 0
+    @Published private(set) var decodedFrameCount = 0
+    @Published private(set) var isCapturingSnapshot = false
+
     // MARK: - Private Properties
 
     private let wearables = Wearables.shared
@@ -49,6 +55,16 @@ final class GlassesManager: ObservableObject {
     // hardware, camera.stream carries frames. Stopping the camera cascades to the stream.
     private var deviceSession: DeviceSession?
     private var camera: Camera?
+    private var startupTask: Task<Void, Never>?
+    private var startupID = UUID()
+    private var streamGeneration = UUID()
+    private var sessionErrorTask: Task<Void, Never>?
+    private var sessionStateToken: (any AnyListenerToken)?
+    private var snapshotID: UUID?
+    private var snapshotOwnsCamera = false
+    private var photoFailure: String?
+    private var photoRequestInFlight = false
+    private let frameImageContext = CIContext()
 
     // Listener tokens (retained to keep subscriptions active)
     private var registrationTask: Task<Void, Never>?
@@ -104,9 +120,7 @@ final class GlassesManager: ObservableObject {
         print("[GlassesManager] Starting unregistration")
 
         // Stop streaming first if active
-        if isStreaming {
-            await stopStreaming()
-        }
+        await stopStreaming()
 
         do {
             try await wearables.startUnregistration()
@@ -123,162 +137,218 @@ final class GlassesManager: ObservableObject {
 
     // MARK: - Streaming
 
-    /// Start camera streaming from glasses
+    /// Serialize starts and wait for the SDK's actual streaming state. A start request
+    /// is not evidence that the camera is connected, nor that a decoded frame exists.
     func startStreaming() async {
-        guard isRegistered else {
-            errorMessage = "Not registered with Meta AI"
-            print("[GlassesManager] Cannot start streaming - not registered")
-            return
-        }
+        if let startupTask { await startupTask.value; return }
+        if isStreaming, camera != nil { return }
+        let id = UUID()
+        startupID = id
+        let task = Task { await beginStreaming() }
+        startupTask = task
+        await task.value
+        if startupID == id { startupTask = nil }
+    }
 
-        guard !isStreaming else {
-            print("[GlassesManager] Already streaming")
-            return
-        }
-
-        // Check for connected device
-        guard let deviceId = connectedDevice else {
-            errorMessage = "No glasses connected"
-            print("[GlassesManager] Cannot start streaming - no device connected")
-            return
-        }
-
-        print("[GlassesManager] Starting camera stream for device: \(deviceId)")
-
-        // Diagnostic (issue #55 follow-up): the SDK's own verdict on whether it can drive
-        // this hardware — surfaces firmware/SDK mismatches that otherwise fail as an opaque
-        // "Device unavailable" at session start.
+    private func beginStreaming() async {
+        releaseCameraResources()
+        let generation = streamGeneration
+        errorMessage = nil
+        guard isRegistered else { failCamera("Register OpenVision with Meta AI first."); return }
+        guard let deviceId = connectedDevice else { failCamera("No glasses connected."); return }
         if let device = wearables.deviceForIdentifier(deviceId) {
-            print("[GlassesManager] Device \(device.nameOrId()): type=\(device.deviceType()) link=\(device.linkState) compatibility=\(device.compatibility())")
             if device.compatibility() == .deviceUpdateRequired {
-                errorMessage = "Glasses firmware update required — update in the Meta AI app"
-            } else if device.compatibility() == .sdkUpdateRequired {
-                errorMessage = "Glasses too new for this SDK version"
+                failCamera("Update the glasses in Meta AI before using the camera."); return
             }
-        } else {
-            print("[GlassesManager] deviceForIdentifier returned nil")
+            if device.compatibility() == .sdkUpdateRequired {
+                failCamera("These glasses require a newer camera SDK."); return
+            }
         }
-
-        // Request camera permission first (like xmeta does)
+        cameraStatus = "Checking camera permission"
         do {
-            var status = try await wearables.checkPermissionStatus(.camera)
-            print("[GlassesManager] Camera permission status: \(status)")
+            var permission = try await wearables.checkPermissionStatus(.camera)
+            if permission != .granted { permission = try await wearables.requestPermission(.camera) }
+            try Task.checkCancellation()
+            guard generation == streamGeneration else { return }
+            guard permission == .granted else { failCamera("Camera permission denied in Meta AI."); return }
 
-            if status != .granted {
-                print("[GlassesManager] Requesting camera permission...")
-                status = try await wearables.requestPermission(.camera)
-                print("[GlassesManager] After request, status: \(status)")
-            }
-
-            guard status == .granted else {
-                errorMessage = "Camera permission denied"
-                print("[GlassesManager] Camera permission not granted")
-                return
-            }
-        } catch {
-            errorMessage = "Permission error: \(error.localizedDescription)"
-            print("[GlassesManager] Permission error: \(error)")
-            return
-        }
-
-        // SpecificDeviceSelector stays the more reliable choice over AutoDeviceSelector
-        let specificSelector = SpecificDeviceSelector(device: deviceId)
-
-        let config = StreamConfiguration(
-            videoCodec: .raw,
-            resolution: .medium,
-            frameRate: 30
-        )
-
-        do {
-            let session = try wearables.createSession(deviceSelector: specificSelector)
+            let session = try wearables.createSession(deviceSelector: SpecificDeviceSelector(device: deviceId))
             deviceSession = session
-
-            // Order matters (SDK docs): the session must be STARTED before addCamera —
-            // attaching the camera to an idle session returns nil (issue #55, Blayzer test).
-            // Subscribe to state before start() so the .started transition can't be missed.
-            let stateStream = session.stateStream()
-            // The session can abort during startup (starting -> stopping -> stopped) with the
-            // reason only on its error stream — log it or we debug blind (seen on Gen 1/2).
-            let sessionErrorTask = Task {
+            sessionErrorTask = Task { [weak self] in
                 for await error in session.errorStream() {
-                    print("[GlassesManager] Device session error: \(error) — \(error.description)")
-                    await MainActor.run { self.errorMessage = "Session error: \(error.description)" }
+                    guard !Task.isCancelled, let self, self.streamGeneration == generation else { return }
+                    self.failCamera("Glasses session: \(error.description)")
+                    return
                 }
             }
-            defer { sessionErrorTask.cancel() }
-            print("[GlassesManager] Starting device session...")
-            try session.start()
-
-            let started = await withTaskGroup(of: Bool.self) { group in
-                group.addTask {
-                    for await state in stateStream {
-                        print("[GlassesManager] Device session state: \(state)")
-                        if state == .started { return true }
-                        if state == .stopped { return false }
+            sessionStateToken = session.statePublisher.listen { [weak self] state in
+                Task { @MainActor in
+                    guard let self, self.streamGeneration == generation else { return }
+                    if state == .paused { self.cameraStatus = "Glasses session paused" }
+                    if state == .stopped {
+                        self.failCamera(self.errorMessage ?? "The glasses session stopped before capture completed.")
                     }
-                    return false
                 }
-                group.addTask {
-                    try? await Task.sleep(nanoseconds: 15_000_000_000)
-                    return false
-                }
-                let first = await group.next() ?? false
-                group.cancelAll()
-                return first
             }
-            guard started else {
-                errorMessage = "Device session did not start (timeout)"
-                print("[GlassesManager] Device session failed to reach .started")
-                dumpSDKLogs(since: 30)
-                session.stop()
-                deviceSession = nil
-                return
+            cameraStatus = "Starting glasses session"
+            try session.start()
+            let sessionDeadline = Date().addingTimeInterval(15)
+            while session.state != .started {
+                try Task.checkCancellation()
+                guard generation == streamGeneration else { return }
+                guard Date() < sessionDeadline else { failCamera("The glasses session did not become ready within 15 seconds."); return }
+                try await Task.sleep(nanoseconds: 100_000_000)
             }
-
-            guard let cam = try session.addCamera(config: config) else {
-                errorMessage = "Failed to attach camera to device session"
-                print("[GlassesManager] addCamera returned nil")
-                session.stop()
-                deviceSession = nil
-                return
-            }
+            // Stay on the existing SDK and free Bluetooth transport. A lower frame rate
+            // is sufficient for settled boards/cards and reduces continuous frame work.
+            let config = StreamConfiguration(videoCodec: .raw, resolution: .medium, frameRate: 15)
+            guard let cam = try session.addCamera(config: config) else { failCamera("Could not attach the glasses camera."); return }
             camera = cam
-
-            setupStreamListeners(stream: cam.stream)
+            setupStreamListeners(stream: cam.stream, generation: generation)
+            cameraStatus = "Connecting camera"
             cam.stream.start()
+            // The SDK may still be waiting for its transport. Do not tear it down after
+            // the old 2.5-second frame poll; let startup finish or report its real error.
+            let streamDeadline = Date().addingTimeInterval(35)
+            while cam.stream.state != .streaming {
+                try Task.checkCancellation()
+                guard generation == streamGeneration else { return }
+                guard Date() < streamDeadline else { failCamera("Camera connection timed out: \(cameraStatus)."); return }
+                try await Task.sleep(nanoseconds: 100_000_000)
+            }
+            guard generation == streamGeneration else { return }
             isStreaming = true
-            print("[GlassesManager] Streaming started successfully")
+            cameraStatus = decodedFrameCount > 0 ? "Receiving camera frames" : "Camera connected; waiting for image"
+        } catch is CancellationError {
+            if generation == streamGeneration { releaseCameraResources() }
         } catch {
-            errorMessage = "Stream start failed: \(error.localizedDescription)"
-            print("[GlassesManager] Stream start error: \(error)")
-            cleanupStreamListeners()
-            camera = nil
-            deviceSession = nil
+            if generation == streamGeneration { failCamera(error.localizedDescription) }
         }
     }
 
-    /// Stop camera streaming
-    func stopStreaming() async {
-        guard isStreaming || camera != nil || deviceSession != nil else { return }
+    func stopStreaming() async { stopStreamingNow() }
 
-        print("[GlassesManager] Stopping camera stream")
+    private func stopStreamingNow() {
+        startupID = UUID()
+        startupTask?.cancel()
+        startupTask = nil
+        releaseCameraResources()
+    }
 
-        camera?.stop()          // cascades to the stream
-        deviceSession?.stop()
-
+    private func releaseCameraResources() {
+        // Invalidate queued callbacks before teardown so an old stream cannot publish
+        // a stale frame or a stopped event into its replacement.
+        streamGeneration = UUID()
+        sessionErrorTask?.cancel()
+        sessionErrorTask = nil
+        sessionStateToken = nil
         cleanupStreamListeners()
+        camera?.stop()
+        deviceSession?.stop()
         camera = nil
         deviceSession = nil
         isStreaming = false
         lastFrame = nil
         lastFrameTime = .distantPast
+        lastPhotoData = nil
+        photoRequestInFlight = false
+        receivedFrameCount = 0
+        decodedFrameCount = 0
+        cameraStatus = "Camera off"
+    }
 
-        print("[GlassesManager] Streaming stopped")
+    private func failCamera(_ message: String) {
+        NSLog("[OVCamera] connection failed")
+        releaseCameraResources()
+        errorMessage = message
+        cameraStatus = message
+    }
+
+    enum SnapshotError: LocalizedError {
+        case unavailable(String)
+        var errorDescription: String? { switch self { case .unavailable(let message): return message } }
+    }
+
+    /// A fresh image only. Never clear a usable incoming frame, reuse an older request,
+    /// or send a visual question without an image. Camera ownership survives every error.
+    func captureFreshPhoto() async throws -> Data {
+        guard snapshotID == nil else { throw SnapshotError.unavailable("A photo capture is already running.") }
+        let id = UUID(), requestedAt = Date()
+        let ownsCamera = camera == nil && startupTask == nil
+        snapshotID = id
+        snapshotOwnsCamera = ownsCamera
+        isCapturingSnapshot = true
+        errorMessage = nil
+        defer {
+            if snapshotID == id {
+                snapshotID = nil
+                snapshotOwnsCamera = false
+                isCapturingSnapshot = false
+                if ownsCamera { stopStreamingNow() }
+            }
+        }
+        return try await withTaskCancellationHandler {
+            await startStreaming()
+            try Task.checkCancellation()
+            guard snapshotID == id else { throw CancellationError() }
+            guard isStreaming, let stream = camera?.stream else {
+                throw SnapshotError.unavailable(errorMessage ?? "The glasses camera is not ready.")
+            }
+            let generation = streamGeneration
+            let frameDeadline = Date().addingTimeInterval(5)
+            while Date() < frameDeadline {
+                try Task.checkCancellation()
+                guard snapshotID == id else { throw CancellationError() }
+                guard generation == streamGeneration else { throw SnapshotError.unavailable(errorMessage ?? "Camera connection ended.") }
+                if isStreaming, lastFrameTime >= requestedAt, let image = lastFrame,
+                   let jpeg = image.jpegData(compressionQuality: 0.85) { return jpeg }
+                try await Task.sleep(nanoseconds: 100_000_000)
+            }
+            // The still-photo publisher is an independent, supported SDK 0.9 path.
+            // Use it only after the SDK confirms the stream is ready.
+            guard !photoRequestInFlight else { throw SnapshotError.unavailable("An earlier still-photo request is still running. Try again after it finishes.") }
+            lastPhotoData = nil
+            photoFailure = nil
+            cameraStatus = "Requesting a still photo"
+            photoRequestInFlight = true
+            guard stream.capturePhoto(format: .jpeg) else {
+                photoRequestInFlight = false
+                throw SnapshotError.unavailable("The glasses rejected the photo request.")
+            }
+            let photoDeadline = Date().addingTimeInterval(12)
+            while Date() < photoDeadline {
+                try Task.checkCancellation()
+                guard snapshotID == id else { throw CancellationError() }
+                guard generation == streamGeneration else { throw SnapshotError.unavailable(errorMessage ?? "Camera connection ended.") }
+                if let data = lastPhotoData, UIImage(data: data) != nil { lastPhotoData = nil; return data }
+                if let photoFailure { throw SnapshotError.unavailable(photoFailure) }
+                if isStreaming, lastFrameTime >= requestedAt, let image = lastFrame,
+                   let jpeg = image.jpegData(compressionQuality: 0.85) { return jpeg }
+                try await Task.sleep(nanoseconds: 100_000_000)
+            }
+            throw SnapshotError.unavailable("Camera connected but no image arrived (frames: \(receivedFrameCount), decoded: \(decodedFrameCount)).")
+        } onCancel: {
+            Task { @MainActor [weak self] in
+                guard let self, self.snapshotID == id else { return }
+                self.cancelPhotoCapture()
+            }
+        }
+    }
+
+    func cancelPhotoCapture() {
+        guard snapshotID != nil else { return }
+        snapshotID = nil
+        isCapturingSnapshot = false
+        if snapshotOwnsCamera { stopStreamingNow() }
+        snapshotOwnsCamera = false
     }
 
     /// Capture a photo from the glasses camera
     func capturePhoto() async {
+        guard !isCapturingSnapshot, !photoRequestInFlight else {
+            errorMessage = "A photo capture is already running."
+            return
+        }
         guard isStreaming, let stream = camera?.stream else {
             errorMessage = "Streaming must be active to capture photos"
             return
@@ -288,7 +358,10 @@ final class GlassesManager: ObservableObject {
 
         // Non-throwing since 0.9.0; failures surface as StreamError.photoCaptureFailed
         // on the error publisher, which setupStreamListeners already routes to errorMessage.
+        photoFailure = nil
+        photoRequestInFlight = true
         if !stream.capturePhoto(format: .jpeg) {
+            photoRequestInFlight = false
             errorMessage = "Failed to start photo capture"
             print("[GlassesManager] capturePhoto returned false")
         }
@@ -324,56 +397,63 @@ final class GlassesManager: ObservableObject {
         }
     }
 
-    private func setupStreamListeners(stream: MWDATCamera.Stream) {
-        // State listener
+    private func setupStreamListeners(stream: MWDATCamera.Stream, generation: UUID) {
         stateListenerToken = stream.statePublisher.listen { [weak self] state in
             Task { @MainActor in
+                guard let self, self.streamGeneration == generation else { return }
+                self.isStreaming = state == .streaming
                 switch state {
-                case .streaming:
-                    self?.isStreaming = true
-                case .stopped:
-                    self?.isStreaming = false
-                default:
-                    break
+                case .waitingForDevice: self.cameraStatus = "Waiting for glasses camera"
+                case .starting: self.cameraStatus = "Starting camera stream"
+                case .streaming: self.cameraStatus = self.decodedFrameCount > 0 ? "Receiving camera frames" : "Camera connected; waiting for image"
+                case .paused: self.cameraStatus = "Camera stream paused"
+                case .stopping: self.cameraStatus = "Stopping camera"
+                case .stopped: self.cameraStatus = "Camera stopped"
                 }
             }
         }
-
-        // Video frame listener
         videoFrameListenerToken = stream.videoFramePublisher.listen { [weak self] frame in
+            let receivedAt = Date()
             Task { @MainActor in
-                // Hand the raw sample buffer to the recorder (if any). SessionRecorder immediately
-                // hops it onto its own writer queue, so this stays cheap even at 30fps.
-                self?.onVideoSampleBuffer?(frame.sampleBuffer)
-                if let image = frame.makeUIImage() {
-                    self?.lastFrame = image
-                    self?.lastFrameTime = Date()
-                    self?.onVideoFrame?(image)
+                guard let self, self.streamGeneration == generation else { return }
+                self.receivedFrameCount += 1
+                self.onVideoSampleBuffer?(frame.sampleBuffer)
+                guard receivedAt > self.lastFrameTime else { return }
+                var image = frame.makeUIImage()
+                if image == nil, let pixels = CMSampleBufferGetImageBuffer(frame.sampleBuffer) {
+                    let ciImage = CIImage(cvPixelBuffer: pixels)
+                    if let cgImage = self.frameImageContext.createCGImage(ciImage, from: ciImage.extent) {
+                        image = UIImage(cgImage: cgImage)
+                    }
+                }
+                if let image {
+                    self.decodedFrameCount += 1
+                    self.lastFrame = image
+                    self.lastFrameTime = receivedAt
+                    if self.isStreaming { self.cameraStatus = "Receiving camera frames" }
+                    self.onVideoFrame?(image)
                 }
             }
         }
-
-        // Photo data listener
         photoDataListenerToken = stream.photoDataPublisher.listen { [weak self] photoData in
             Task { @MainActor in
-                let data = photoData.data
-                self?.lastPhotoData = data
-                self?.onPhotoCaptured?(data)
-                print("[GlassesManager] Photo captured: \(data.count) bytes")
+                guard let self, self.streamGeneration == generation else { return }
+                self.photoRequestInFlight = false
+                self.lastPhotoData = photoData.data
+                self.onPhotoCaptured?(photoData.data)
+                NSLog("[OVCamera] still photo received: %d bytes", photoData.data.count)
             }
         }
-
-        // Error listener
         errorListenerToken = stream.errorPublisher.listen { [weak self] error in
             Task { @MainActor in
-                // The raw video codec pauses by design when the app leaves the foreground
-                // (screen lock, app switch) and the SDK reports that as a scary-sounding
-                // error ("Critical error, the stream should end" — issue #55). Only alert
-                // for errors that happen while the user is actually looking at the app.
-                if UIApplication.shared.applicationState == .active {
-                    self?.errorMessage = error.localizedDescription
+                guard let self, self.streamGeneration == generation else { return }
+                if error == .photoCaptureFailed {
+                    self.photoRequestInFlight = false
+                    self.photoFailure = "The glasses could not complete the still-photo request."
+                    self.errorMessage = self.photoFailure
+                    return
                 }
-                print("[GlassesManager] Stream error: \(error)")
+                self.failCamera(error.localizedDescription)
             }
         }
     }

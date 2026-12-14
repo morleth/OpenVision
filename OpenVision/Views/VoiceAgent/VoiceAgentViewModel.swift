@@ -419,6 +419,8 @@ final class VoiceAgentViewModel: ObservableObject {
     }
 
     func stopSession() {
+        glassesManager.cancelPhotoCapture()
+        GameScanController.shared.cancel()
         gameVoiceGeneration = UUID()
         cancelPendingAnswer()
         // If in live video mode, stop it first
@@ -481,6 +483,8 @@ final class VoiceAgentViewModel: ObservableObject {
     /// quiet back to wake-word listening. The recognizer buffer is already reset by
     /// VoiceCommandService (so the stale transcript can't re-fire); here we just halt + end the turn.
     private func performFullStop() {
+        glassesManager.cancelPhotoCapture()
+        GameScanController.shared.cancel()
         gameVoiceGeneration = UUID()
         // "Ok Vision stop" is an interruption too: the user cut the reply off. Close the turn
         // deterministically before stopping the engines — delivered-then-stopped turns finish
@@ -1029,6 +1033,14 @@ final class VoiceAgentViewModel: ObservableObject {
         lastProcessedCommand = command
         lastProcessedAt = now
 
+        if let game = GameScanController.requestedGame(for: command) {
+            agentState = .thinking
+            let answer = await GameScanController.shared.scan(game: game)
+            guard gameVoiceGeneration == gameTurn else { return }
+            speakResponse(answer)
+            return
+        }
+
         // Exact practice commands run locally and bypass model/face routing.
         if let answer = await GamePracticeStore.shared.handleVoiceCommand(command) {
             guard gameVoiceGeneration == gameTurn else { return }
@@ -1089,6 +1101,9 @@ final class VoiceAgentViewModel: ObservableObject {
 
     /// Clear local history and give any stateful backend a genuinely fresh session.
     private func startNewConversation() async {
+        gameVoiceGeneration = UUID()
+        glassesManager.cancelPhotoCapture()
+        GameScanController.shared.cancel()
         guard !isResettingLiveConversation else { return }
         conversationGeneration &+= 1
         backendTurnGeneration = conversationGeneration
@@ -2212,120 +2227,22 @@ final class VoiceAgentViewModel: ObservableObject {
     }
 
     private func captureAndSendPhoto(withPrompt prompt: String) async {
-        // Try to get an image from various sources
-        var imageData: Data?
-        var startedStreamingForPhoto = false
-
-        // Start streaming if glasses are registered but not streaming. `startStreaming()` only
-        // returns after `session.start()` completes (isStreaming is already true here), so the
-        // old "poll up to 3s for isStreaming" loop + fixed 500ms sleep were dead weight that just
-        // kept the LED on longer. freshLiveFrame() below already waits for the first real frame,
-        // so drop the artificial delay entirely.
-        if glassesManager.isRegistered && !glassesManager.isStreaming {
-            print("[VoiceAgent] Starting glasses camera stream for photo...")
-            await glassesManager.startStreaming()
-            startedStreamingForPhoto = true
-        }
-
-        // Capture straight from the live video stream. The glasses' one-shot photo API
-        // (session.capturePhoto) doesn't reliably deliver on this model/SDK — it times out
-        // after 5s — whereas a live frame is available immediately. freshLiveFrame() ensures
-        // the stream is running, waits for a fresh frame, and restarts a stalled stream.
-        imageData = await freshLiveFrame()
-
-        NSLog("[OV] captureAndSendPhoto result: %@ (streaming=%@, registered=%@)",
-              imageData == nil ? "NO IMAGE" : "\(imageData!.count) bytes",
-              glassesManager.isStreaming ? "yes" : "no",
-              glassesManager.isRegistered ? "yes" : "no")
-
-        // "Click and go": now that we have the photo, turn the glasses camera off immediately —
-        // before the (multi-second) model inference — so the LED doesn't stay on. Repeat photo
-        // commands restart the camera reliably via freshLiveFrame(). Skip in live video mode.
-        if imageData != nil && glassesManager.isStreaming && !isLiveVideoMode {
-            NSLog("[OV] photo captured — stopping camera (click and go)")
-            await glassesManager.stopStreaming()
-        }
-
-        // Send with or without image
+        let generation = conversationGeneration
+        let turn = gameVoiceGeneration
+        agentState = .thinking
         do {
-            if let imageData = imageData {
-                capturedPhotoPreview = UIImage(data: imageData)
-                // The image is attached, so strip the "take a picture" wording — otherwise the
-                // VLM replies "I can't take photos / please provide an image" before describing.
-                let visionPrompt = visionPromptFromCommand(prompt)
-                NSLog("[OV] Sending message with photo (%d bytes), prompt: \"%@\"", imageData.count, visionPrompt)
-                try await sendPromptToActiveBackend(visionPrompt, imageData: imageData)
-            } else {
-                NSLog("[OV] No image available — capture returned nil; NOT sending to model")
-                // Don't send a degraded text-only prompt to the model — that's what makes it
-                // reply "please provide an image". Tell the user directly and stop.
-                errorMessage = "Couldn't capture a photo (streaming: \(glassesManager.isStreaming ? "on" : "off"), registered: \(glassesManager.isRegistered ? "yes" : "no")). Try again."
-                speakResponse("I couldn't get a photo from the glasses. Please try again.")
-            }
+            let imageData = try await glassesManager.captureFreshPhoto()
+            guard generation == conversationGeneration, turn == gameVoiceGeneration else { return }
+            capturedPhotoPreview = UIImage(data: imageData)
+            NSLog("[OV] fresh photo attached: %d bytes", imageData.count)
+            try await sendPromptToActiveBackend(visionPromptFromCommand(prompt), imageData: imageData)
+        } catch is CancellationError {
+            // An interrupted capture must not speak or mutate a later conversation.
         } catch {
-            print("[VoiceAgent] Failed to send: \(error)")
-            errorMessage = "Failed to send: \(error.localizedDescription)"
-            agentState = isSessionActive ? .listening : .idle
-
-            // Stop streaming on error if we started it for this photo
-            if startedStreamingForPhoto && glassesManager.isStreaming {
-                await glassesManager.stopStreaming()
-            }
+            guard generation == conversationGeneration, turn == gameVoiceGeneration else { return }
+            errorMessage = error.localizedDescription
+            speakResponse("I couldn't get a current photo from the glasses. The phone shows the camera error.")
         }
-    }
-
-    /// Capture photo from glasses and return the data
-    private func capturePhotoFromGlasses() async -> Data? {
-        // Clear any stale photo before requesting a fresh capture.
-        glassesManager.lastPhotoData = nil
-        NSLog("[OV] capturePhotoFromGlasses: requesting capture (streaming=%@)", glassesManager.isStreaming ? "yes" : "no")
-        await glassesManager.capturePhoto()
-
-        // Wait for photo data to appear (poll for up to 5 seconds)
-        for _ in 0..<50 {
-            if let photoData = glassesManager.lastPhotoData {
-                glassesManager.lastPhotoData = nil
-                NSLog("[OV] Photo captured: %d bytes", photoData.count)
-                return photoData
-            }
-            try? await Task.sleep(nanoseconds: 100_000_000) // 100ms
-        }
-
-        NSLog("[OV] Photo capture TIMED OUT after 5s")
-        return nil
-    }
-
-    /// Force a fresh live video frame, restarting the stream if it has stalled.
-    /// More reliable than the one-shot photo capture for repeated requests in a session.
-    private func freshLiveFrame() async -> Data? {
-        guard glassesManager.isRegistered else { return nil }
-        if !glassesManager.isStreaming {
-            await glassesManager.startStreaming()
-        }
-        // Wait for a NEW frame (clear first so we don't reuse a stale one).
-        glassesManager.lastFrame = nil
-        for _ in 0..<25 { // up to ~2.5s
-            if let f = glassesManager.lastFrame {
-                NSLog("[OV] fresh live frame acquired")
-                return f.jpegData(compressionQuality: 0.8)
-            }
-            try? await Task.sleep(nanoseconds: 100_000_000)
-        }
-        // Stream appears stalled — restart it once and retry.
-        NSLog("[OV] live frame stalled — restarting stream")
-        await glassesManager.stopStreaming()
-        try? await Task.sleep(nanoseconds: 400_000_000)
-        await glassesManager.startStreaming()
-        glassesManager.lastFrame = nil
-        for _ in 0..<30 { // up to ~3s
-            if let f = glassesManager.lastFrame {
-                NSLog("[OV] fresh live frame acquired after restart")
-                return f.jpegData(compressionQuality: 0.8)
-            }
-            try? await Task.sleep(nanoseconds: 100_000_000)
-        }
-        NSLog("[OV] freshLiveFrame: STILL no frame after restart")
-        return nil
     }
 
     // MARK: - Glasses Video Integration

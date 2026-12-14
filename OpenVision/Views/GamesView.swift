@@ -20,6 +20,7 @@ struct GamesView: View {
                     Text("Practice together, with everyone's agreement. Enter or correct the current board or cards below.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
+                GameScanControls()
                 switch store.session.game {
                 case .chess: chessSection
                 case .poker: pokerSection
@@ -34,7 +35,7 @@ struct GamesView: View {
                             if store.busy { ProgressView() }
                             Text(store.busy ? "Analyzing…" : "Analyze entered state")
                         }
-                    }.disabled(store.busy)
+                    }.disabled(store.busy || store.visionReviewPending)
                     if let result = store.feedback {
                         Text(result.spoken).font(.headline).foregroundStyle(result.isError ? Color.orange : Theme.accent)
                         if !result.isError {
@@ -47,7 +48,7 @@ struct GamesView: View {
                         Text(result.detail).font(.footnote).foregroundStyle(.secondary)
                     }
                 } header: { Text("Coach") } footer: {
-                    Text("Uses your entered state. Camera scanning is not connected yet. Say “chess coach”, “poker practice”, or “blackjack practice”, then “game hint” to hear analysis of the saved state.")
+                    Text("Uses your confirmed state. Say “scan chess board”, “scan poker hand” or “scan blackjack hand” for a new photo draft. Say “game hint” to analyze your saved state. Review each scan on the phone first.")
                 }
                 Section("About") {
                     Text("Calculations run on your iPhone. No PC, API credits or model download needed. Voice recognition and your chosen AI backend may still need internet.")

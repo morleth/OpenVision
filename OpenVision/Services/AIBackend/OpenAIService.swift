@@ -65,6 +65,49 @@ final class OpenAIService: ObservableObject {
         onAgentMessage?(reply)
     }
 
+    /// Isolated image reading for game drafts: no conversation, tools, callbacks or speech cap.
+    /// The caller must display the photo and obtain confirmation before using the result.
+    func inspectGameImage(_ imageData: Data, instructions: String) async throws -> String {
+        guard settings.isOpenAIConfigured else { throw OpenAIError.notConfigured }
+        let dataURL = "data:image/jpeg;base64,\(imageData.base64EncodedString())"
+        if settings.openAIAuthMode == .chatGPTSubscription {
+            let model = settings.openAISubscriptionModel.isEmpty ? ChatGPTSubscription.defaultModel : settings.openAISubscriptionModel
+            let items = try await ChatGPTSubscription.respond(model: model, instructions: instructions,
+                input: [["role": "user", "content": [
+                    ["type": "input_text", "text": "Read this attached game photo into the requested draft."],
+                    ["type": "input_image", "image_url": dataURL]
+                ]]], tools: [])
+            let text = items.filter { $0["type"] as? String == "message" }
+                .flatMap { ($0["content"] as? [[String: Any]]) ?? [] }
+                .compactMap { $0["type"] as? String == "output_text" ? $0["text"] as? String : nil }.joined()
+            guard !text.isEmpty else { throw CloudChatError.emptyReply("ChatGPT image reader") }
+            return text
+        }
+        guard let url = URL(string: "\(settings.openAIBaseURL)/chat/completions") else { throw OpenAIError.badURL }
+        let body: [String: Any] = ["model": settings.openAIModel, "max_tokens": 1800,
+            "messages": [
+                ["role": "system", "content": instructions],
+                ["role": "user", "content": [
+                    ["type": "text", "text": "Read the attached game photo."],
+                    ["type": "image_url", "image_url": ["url": dataURL]]
+                ]]
+            ]]
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("Bearer \(settings.openAIAPIKey)", forHTTPHeaderField: "Authorization")
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        request.timeoutInterval = 120
+        let (data, response) = try await CloudChat.dataWithRetry(for: request)
+        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+            throw CloudChatError.api("OpenAI image reader", "Request failed. Check the selected model and connection.")
+        }
+        guard let text = CloudChat.firstMessage(from: data)?["content"] as? String, !text.isEmpty else {
+            throw CloudChatError.emptyReply("OpenAI image reader")
+        }
+        return text
+    }
+
     // MARK: - ChatGPT subscription (Responses API)
 
     /// Same conversation, tools and loop as the Chat Completions path, sent to the ChatGPT
