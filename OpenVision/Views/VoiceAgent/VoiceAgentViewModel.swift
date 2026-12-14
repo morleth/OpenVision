@@ -1021,10 +1021,20 @@ final class VoiceAgentViewModel: ObservableObject {
         lastProcessedCommand = command
         lastProcessedAt = now
 
-        // Face recognition on CLOUD backends: classify via the on-device model (if loaded) up front.
+        // Photo requests must reach the selected vision backend before face classification.
+        // A local model can remain loaded after switching to a cloud backend, and its face
+        // classifier can mislabel an ordinary photo question as "identify".
+        let photoKeywords = ["take a photo", "take a picture", "take photo", "take picture",
+                            "capture a photo", "capture photo", "snap a photo", "snap a picture",
+                            "what do you see", "what are you looking at", "look at this",
+                            "what's in front of me", "describe what you see", "what is this",
+                            "what am i looking at", "can you see"]
+        let isPhotoCommand = photoKeywords.contains { lowerCommand.contains($0) }
+
+        // Face recognition on CLOUD backends: classify via the on-device model (if loaded).
         // On the Local backend we DON'T do this — routing is merged into the single generation below
         // so we never run two Gemma generations per command (memory/jetsam).
-        if settingsManager.settings.aiBackend != .localGemma {
+        if !isPhotoCommand && settingsManager.settings.aiBackend != .localGemma {
             if await handleFaceCommandIfNeeded(command) {
                 agentState = isSessionActive ? .listening : .idle
                 return
@@ -1032,16 +1042,6 @@ final class VoiceAgentViewModel: ObservableObject {
         }
 
         agentState = .thinking
-
-        // Check if this is a vision-related command
-        // Keywords for "take a photo" - capture and send to OpenClaw
-        let photoKeywords = ["take a photo", "take a picture", "take photo", "take picture",
-                            "capture a photo", "capture photo", "snap a photo", "snap a picture",
-                            "what do you see", "what are you looking at", "look at this",
-                            "what's in front of me", "describe what you see", "what is this",
-                            "what am i looking at", "can you see"]
-
-        let isPhotoCommand = photoKeywords.contains { lowerCommand.contains($0) }
 
         // Drive whichever backend is selected through the AIBackend protocol — capabilities
         // (localLLM, supportsImageInput) decide the path, not concrete service types.
