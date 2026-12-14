@@ -3,6 +3,7 @@ import GamePracticeCore
 
 struct GamesView: View {
     @StateObject private var store = GamePracticeStore.shared
+    @ObservedObject private var gameWatch = GameWatchController.shared
     @State private var fenDraft = ""
     @State private var moveDraft = ""
     @State private var sourceSquare: String?
@@ -16,16 +17,19 @@ struct GamesView: View {
                 Section {
                     Picker("Mode", selection: $store.session.game) {
                         ForEach(PracticeGame.allCases) { Text($0.rawValue).tag($0) }
-                    }.pickerStyle(.segmented)
+                    }.pickerStyle(.segmented).disabled(gameWatch.isActive || store.busy)
                     Text("Practice together, with everyone's agreement. Enter or correct the current board or cards below.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
+                GameWatchControls()
                 GameScanControls()
-                switch store.session.game {
-                case .chess: chessSection
-                case .poker: pokerSection
-                case .blackjack: blackjackSection
-                }
+                Group {
+                    switch store.session.game {
+                    case .chess: chessSection
+                    case .poker: pokerSection
+                    case .blackjack: blackjackSection
+                    }
+                }.disabled(gameWatch.isActive || store.busy)
                 Section {
                     Button {
                         sourceSquare = nil
@@ -35,20 +39,20 @@ struct GamesView: View {
                             if store.busy { ProgressView() }
                             Text(store.busy ? "Analyzing…" : "Analyze entered state")
                         }
-                    }.disabled(store.busy || store.visionReviewPending)
+                    }.disabled(store.busy || store.visionReviewPending || gameWatch.isActive)
                     if let result = store.feedback {
                         Text(result.spoken).font(.headline).foregroundStyle(result.isError ? Color.orange : Theme.accent)
                         if !result.isError {
                             Button("Read aloud", systemImage: "speaker.wave.2.fill") { TTSService.shared.speak(result.spoken) }
                             Button("Stop speaking", systemImage: "stop.fill") { TTSService.shared.stop() }
                             if let move = result.suggestedMove {
-                                Button("Play \(move)") { store.playChess(move) }
+                                Button("Play \(move)") { store.playChess(move) }.disabled(gameWatch.isActive || store.busy)
                             }
                         }
                         Text(result.detail).font(.footnote).foregroundStyle(.secondary)
                     }
                 } header: { Text("Coach") } footer: {
-                    Text("Uses your confirmed state. Say “scan chess board”, “scan poker hand” or “scan blackjack hand” for a new photo draft. Say “game hint” to analyze your saved state. Review each scan on the phone first.")
+                    Text("Photo mode asks you to review a draft. Watch mode announces automatically after matching clear readings. Say “start blackjack watch”, “start poker watch” or “start chess watch” for automatic updates. Say “stop game watch” to end.")
                 }
                 Section("About") {
                     Text("Calculations run on your iPhone. No PC, API credits or model download needed. Voice recognition and your chosen AI backend may still need internet.")
@@ -60,7 +64,6 @@ struct GamesView: View {
             }
             .navigationTitle("Games")
             .tint(Theme.accent)
-            .disabled(store.busy)
             .onChange(of: store.session.chessFEN) { _, _ in sourceSquare = nil }
             .onChange(of: store.session.game) { _, _ in sourceSquare = nil }
             .confirmationDialog("Promote pawn to", isPresented: $showPromotion, titleVisibility: .visible) {

@@ -32,6 +32,7 @@ struct GamePracticeTool: NativeTool {
     @MainActor
     private static func perform(game: PracticeGame, action: String, args: [String: Any]) async throws -> String {
         let store = GamePracticeStore.shared
+        guard !GameWatchController.shared.isActive else { return "Automatic game watch is active. Stop game watch before replacing state with this tool." }
         guard !store.busy else { return "Game analysis is already running." }
         var updated = store.session
         updated.game = game

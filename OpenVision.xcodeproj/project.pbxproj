@@ -143,6 +143,8 @@
 		047A5858480C22854FDF64A3 /* GamePracticeTool.swift in Sources */ = {isa = PBXBuildFile; fileRef = 32CF4AB64B0F1AC7A2D18113 /* GamePracticeTool.swift */; };
 		635FC4B410B5D543D10FD37B /* GamePracticeCore in Frameworks */ = {isa = PBXBuildFile; productRef = 6EC0E19979CEE21539394E8A /* GamePracticeCore */; };
 		AFA5D55F7AB0778ABDB5FF02 /* GameScanView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D70E587E179BE16F04D39482 /* GameScanView.swift */; };
+		F33F30F5A1FC8CA72DCB072B /* BackgroundFrameDecoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 088F948766288930EC9E0618 /* BackgroundFrameDecoder.swift */; };
+		853B1EAC409A46D070BC0372 /* GameWatchController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 911CB587F0823AD695933543 /* GameWatchController.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -289,6 +291,8 @@
 		68A1CE3ACCBF66A25A8EBFBB /* GamePracticeStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenVision/Services/NativeTools/GamePracticeStore.swift; sourceTree = SOURCE_ROOT; };
 		32CF4AB64B0F1AC7A2D18113 /* GamePracticeTool.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenVision/Services/NativeTools/GamePracticeTool.swift; sourceTree = SOURCE_ROOT; };
 		D70E587E179BE16F04D39482 /* GameScanView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenVision/Views/GameScanView.swift; sourceTree = SOURCE_ROOT; };
+		088F948766288930EC9E0618 /* BackgroundFrameDecoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenVision/Services/LiveVision/BackgroundFrameDecoder.swift; sourceTree = SOURCE_ROOT; };
+		911CB587F0823AD695933543 /* GameWatchController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenVision/Services/LiveVision/GameWatchController.swift; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -391,6 +395,8 @@
 				0194EEF861E1966DBDC3B665 /* Settings */,
 				738FAA097CCCDFD54C60C673 /* VoiceAgent */,
 				266032AAD0DF8037A64CAB15 /* MainTabView.swift */,
+				911CB587F0823AD695933543 /* GameWatchController.swift */,
+				088F948766288930EC9E0618 /* BackgroundFrameDecoder.swift */,
 				D70E587E179BE16F04D39482 /* GameScanView.swift */,
 				32CF4AB64B0F1AC7A2D18113 /* GamePracticeTool.swift */,
 				68A1CE3ACCBF66A25A8EBFBB /* GamePracticeStore.swift */,
@@ -977,6 +983,8 @@
 				FCA8B46A222A0C469FF7873B /* KokoroTTSService.swift in Sources */,
 				53C17BBA774E7D3D4E295584 /* LocalAgent.swift in Sources */,
 				CDA89E5AAAF25713C6321971 /* MainTabView.swift in Sources */,
+				853B1EAC409A46D070BC0372 /* GameWatchController.swift in Sources */,
+				F33F30F5A1FC8CA72DCB072B /* BackgroundFrameDecoder.swift in Sources */,
 				AFA5D55F7AB0778ABDB5FF02 /* GameScanView.swift in Sources */,
 				047A5858480C22854FDF64A3 /* GamePracticeTool.swift in Sources */,
 				75057AF20FC963093379A91F /* GamePracticeStore.swift in Sources */,

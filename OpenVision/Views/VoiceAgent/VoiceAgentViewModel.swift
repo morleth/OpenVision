@@ -140,12 +140,18 @@ final class VoiceAgentViewModel: ObservableObject {
     }
 
     func onDisappear() {
+        if GameWatchController.shared.isActive { return }
         voiceCommandService.stopListening()
     }
 
     // MARK: - Observed state changes (forwarded from the view's onChange hooks)
 
     func ttsSpeakingChanged(_ isSpeaking: Bool) {
+        if GameWatchController.shared.isActive {
+            agentState = isSpeaking ? .speaking : .listening
+            commandTurnActive = isSpeaking
+            return
+        }
         if isSpeaking {
             agentState = .speaking
             // Pause barge-in detection while TTS is playing
@@ -206,6 +212,7 @@ final class VoiceAgentViewModel: ObservableObject {
     }
 
     func voiceStateChanged(_ newState: VoiceCommandService.ListeningState) {
+        if GameWatchController.shared.isActive { return }
         print("[VoiceAgent] VoiceCommandService state changed to: \(newState)")
         switch newState {
         case .idle:
@@ -419,6 +426,7 @@ final class VoiceAgentViewModel: ObservableObject {
     }
 
     func stopSession() {
+        if GameWatchController.shared.isActive { Task { await GameWatchController.shared.stop() } }
         glassesManager.cancelPhotoCapture()
         GameScanController.shared.cancel()
         gameVoiceGeneration = UUID()
@@ -483,6 +491,7 @@ final class VoiceAgentViewModel: ObservableObject {
     /// quiet back to wake-word listening. The recognizer buffer is already reset by
     /// VoiceCommandService (so the stale transcript can't re-fire); here we just halt + end the turn.
     private func performFullStop() {
+        if GameWatchController.shared.isActive { Task { await GameWatchController.shared.stop() } }
         glassesManager.cancelPhotoCapture()
         GameScanController.shared.cancel()
         gameVoiceGeneration = UUID()
@@ -608,7 +617,7 @@ final class VoiceAgentViewModel: ObservableObject {
 
             // Auto-start session if not already active (use Task to avoid blocking)
             Task { @MainActor in
-                if !self.isSessionActive && self.settingsManager.settings.isCurrentBackendConfigured {
+                if !self.isSessionActive && !GameWatchController.shared.isActive && self.settingsManager.settings.isCurrentBackendConfigured {
                     print("[VoiceAgent] Starting session from wake word...")
                     self.startSession()
                 }
@@ -633,6 +642,7 @@ final class VoiceAgentViewModel: ObservableObject {
         voiceCommandService.onCommandCaptured = { [weak self] (command: String) in
             guard let self else { return }
             print("[VoiceAgent] Command captured: \(command)")
+            if GameWatchController.shared.handleVoice(command) { return }
 
             // IMPORTANT: Only process commands when session is active
             // This prevents processing stale commands after session ends
@@ -737,6 +747,7 @@ final class VoiceAgentViewModel: ObservableObject {
         // Conversation timeout (user didn't speak after AI response)
         voiceCommandService.onConversationTimeout = { [weak self] in
             guard let self else { return }
+            if GameWatchController.shared.isActive { self.voiceCommandService.exitConversationMode(); return }
             // In live video mode, silence must not end the session — the .idle state handler
             // re-arms conversation mode so the user can keep asking until they say "stop video".
             if self.isLiveVideoMode {
@@ -768,6 +779,7 @@ final class VoiceAgentViewModel: ObservableObject {
         for backend in AIBackendRegistry.all {
             backend.onAgentMessage = { [weak self] (message: String) in
                 guard let self else { return }
+                guard !GameWatchController.shared.isActive else { return }
                 // In local live video mode replies must flow even if the session timer lapsed
                 // while the user was silently looking around.
                 guard self.backendTurnGeneration == self.conversationGeneration else { return }
@@ -787,6 +799,7 @@ final class VoiceAgentViewModel: ObservableObject {
             }
             backend.onProcessingChanged = { [weak self] (isProcessing: Bool) in
                 guard let self else { return }
+                guard !GameWatchController.shared.isActive else { return }
                 if isProcessing {
                     self.backendTurnGeneration = self.conversationGeneration
                     self.agentState = .thinking
@@ -1044,6 +1057,15 @@ final class VoiceAgentViewModel: ObservableObject {
         // A recognizer's duplicate partial/final must not invalidate the original capture.
         // Advance the ticket only after accepting a distinct command.
         gameVoiceGeneration = gameTurn
+
+        if let game = GameWatchController.startGame(for: command) {
+            agentState = .thinking
+            let answer = await GameWatchController.shared.start(game: game)
+            guard gameVoiceGeneration == gameTurn else { return }
+            recordAssistantReply(answer)
+            ttsService.speak(answer)
+            return
+        }
 
         if let game = GameScanController.requestedGame(for: command) {
             agentState = .thinking

@@ -47,6 +47,8 @@ final class GlassesManager: ObservableObject {
     @Published private(set) var receivedFrameCount = 0
     @Published private(set) var decodedFrameCount = 0
     @Published private(set) var isCapturingSnapshot = false
+    enum CameraProfile: Equatable { case standard, gameWatch }
+    private(set) var activeProfile: CameraProfile = .standard
 
     // MARK: - Private Properties
 
@@ -65,6 +67,7 @@ final class GlassesManager: ObservableObject {
     private var photoFailure: String?
     private var photoRequestInFlight = false
     private let frameImageContext = CIContext(options: [.useSoftwareRenderer: true])
+    private let backgroundDecoder = BackgroundFrameDecoder()
 
     // Listener tokens (retained to keep subscriptions active)
     private var registrationTask: Task<Void, Never>?
@@ -139,19 +142,31 @@ final class GlassesManager: ObservableObject {
 
     /// Serialize starts and wait for the SDK's actual streaming state. A start request
     /// is not evidence that the camera is connected, nor that a decoded frame exists.
-    func startStreaming() async {
-        if let startupTask { await startupTask.value; return }
-        if isStreaming, camera != nil { return }
+    func startStreaming(profile: CameraProfile? = nil) async {
+        if let pending = startupTask {
+            let waitingID = startupID
+            await pending.value
+            guard waitingID == startupID, !Task.isCancelled else { return }
+            startupTask = nil
+            if let profile, activeProfile != profile { await startStreaming(profile: profile) }
+            return
+        }
+        if isStreaming, camera != nil {
+            if profile == nil || profile == activeProfile { return }
+            stopStreamingNow()
+        }
         let id = UUID()
         startupID = id
-        let task = Task { await beginStreaming() }
+        let targetProfile = profile ?? .standard
+        let task = Task { await beginStreaming(profile: targetProfile) }
         startupTask = task
         await task.value
         if startupID == id { startupTask = nil }
     }
 
-    private func beginStreaming() async {
+    private func beginStreaming(profile: CameraProfile) async {
         releaseCameraResources()
+        activeProfile = profile
         let generation = streamGeneration
         errorMessage = nil
         guard isRegistered else { failCamera("Register OpenVision with Meta AI first."); return }
@@ -201,7 +216,8 @@ final class GlassesManager: ObservableObject {
             }
             // Stay on the existing SDK and free Bluetooth transport. A lower frame rate
             // is sufficient for settled boards/cards and reduces continuous frame work.
-            let config = StreamConfiguration(videoCodec: .raw, resolution: .medium, frameRate: 15)
+            let config = StreamConfiguration(videoCodec: profile == .gameWatch ? .hvc1 : .raw,
+                resolution: .medium, frameRate: profile == .gameWatch ? 2 : 15)
             guard let cam = try session.addCamera(config: config) else { failCamera("Could not attach the glasses camera."); return }
             camera = cam
             setupStreamListeners(stream: cam.stream, generation: generation)
@@ -239,6 +255,7 @@ final class GlassesManager: ObservableObject {
         // Invalidate queued callbacks before teardown so an old stream cannot publish
         // a stale frame or a stopped event into its replacement.
         streamGeneration = UUID()
+        backgroundDecoder.reset()
         sessionErrorTask?.cancel()
         sessionErrorTask = nil
         sessionStateToken = nil
@@ -397,6 +414,15 @@ final class GlassesManager: ObservableObject {
         }
     }
 
+    private func receiveDecodedImage(_ image: UIImage, at receivedAt: Date, generation: UUID) {
+        guard generation == streamGeneration, receivedAt > lastFrameTime else { return }
+        decodedFrameCount += 1
+        lastFrame = image
+        lastFrameTime = receivedAt
+        if isStreaming { cameraStatus = "Receiving camera frames" }
+        onVideoFrame?(image)
+    }
+
     private func setupStreamListeners(stream: MWDATCamera.Stream, generation: UUID) {
         stateListenerToken = stream.statePublisher.listen { [weak self, weak stream] _ in
             Task { @MainActor in
@@ -421,6 +447,13 @@ final class GlassesManager: ObservableObject {
                 guard let self, self.streamGeneration == generation else { return }
                 self.receivedFrameCount += 1
                 self.onVideoSampleBuffer?(frame.sampleBuffer)
+                if self.activeProfile == .gameWatch {
+                    self.backgroundDecoder.decode(frame.sampleBuffer) { [weak self] image in
+                        guard let image else { return }
+                        Task { @MainActor in self?.receiveDecodedImage(image, at: receivedAt, generation: generation) }
+                    }
+                    return
+                }
                 guard receivedAt > self.lastFrameTime else { return }
                 var image = frame.makeUIImage()
                 if image == nil, let pixels = CMSampleBufferGetImageBuffer(frame.sampleBuffer) {
@@ -430,11 +463,7 @@ final class GlassesManager: ObservableObject {
                     }
                 }
                 if let image {
-                    self.decodedFrameCount += 1
-                    self.lastFrame = image
-                    self.lastFrameTime = receivedAt
-                    if self.isStreaming { self.cameraStatus = "Receiving camera frames" }
-                    self.onVideoFrame?(image)
+                    self.receiveDecodedImage(image, at: receivedAt, generation: generation)
                 }
             }
         }

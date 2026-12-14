@@ -139,6 +139,47 @@ public enum ChessCoach {
     public static func legalMoves(fen: String) throws -> [String] {
         candidates(Board(position: try position(fen))).map(\.uci)
     }
+
+    public struct ObservedTransition: Sendable {
+        public let fen: String
+        public let priorPositions: [String]
+    }
+
+    /// Track at most two legal plies from a known position. A camera never supplies
+    /// castling/en-passant history or whose turn it is by guessing.
+    public static func followObservedBoard(fen: String, placement: String) throws -> ObservedTransition {
+        var observation = GameScanObservation(game: "chess", issue: "")
+        observation.placement = placement
+        let expected = try observation.chessDiagram()
+        let board = Board(position: try position(fen))
+        func matches(_ board: Board) -> Bool {
+            var actual: [String: String] = [:]
+            for piece in board.position.pieces {
+                let code = piece.kind == .pawn ? "p" : piece.kind.rawValue.lowercased()
+                actual[piece.square.notation] = piece.color == .white ? code.uppercased() : code
+            }
+            return actual == expected
+        }
+        if matches(board) { return ObservedTransition(fen: board.position.fen, priorPositions: []) }
+        var frontier: [(Board, [String])] = [(board, [])]
+        for _ in 1...2 {
+            var next: [(Board, [String])] = []
+            var found: [String: [String]] = [:]
+            for (current, history) in frontier {
+                switch current.state { case .checkmate, .draw: continue; default: break }
+                for move in candidates(current) {
+                    let changed = applying(move, to: current)
+                    let prior = history + [current.position.fen]
+                    if matches(changed) { found[changed.position.fen] = prior }
+                    next.append((changed, prior))
+                }
+            }
+            if found.count == 1, let result = found.first { return ObservedTransition(fen: result.key, priorPositions: result.value) }
+            if found.count > 1 { break }
+            frontier = next
+        }
+        throw PracticeError.invalid("The board doesn't match the known game. Start a new chess game or set the position once before watching.")
+    }
     public static func play(fen: String, move: String) throws -> String {
         let board = Board(position: try position(fen))
         if case .draw = board.state { throw PracticeError.invalid("This position is drawn. Start a new position to continue.") }

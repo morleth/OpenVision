@@ -21,6 +21,7 @@ final class GameScanController: ObservableObject {
     private var requestID = UUID()
 
     func scan(game: PracticeGame, selectedPhoto: Data? = nil) async -> String {
+        guard !GameWatchController.shared.isActive else { return "Say stop game watch before starting a separate photo scan." }
         guard !busy, !GamePracticeStore.shared.busy else { return "A game operation is already running." }
         guard SettingsManager.shared.settings.aiBackend == .openAI else {
             status = "Photo reading currently uses your OpenAI connection. Select OpenAI in Settings, or enter the state manually."
@@ -123,6 +124,7 @@ final class GameScanController: ObservableObject {
 
 @MainActor
 struct GameScanControls: View {
+    @ObservedObject private var watch = GameWatchController.shared
     @ObservedObject private var scan = GameScanController.shared
     @ObservedObject private var store = GamePracticeStore.shared
     @ObservedObject private var glasses = GlassesManager.shared
@@ -132,10 +134,10 @@ struct GameScanControls: View {
         Section {
             Button("Scan with glasses", systemImage: "camera.viewfinder") {
                 Task { _ = await scan.scan(game: store.session.game) }
-            }.disabled(scan.busy || store.busy)
+            }.disabled(scan.busy || store.busy || watch.isActive)
             PhotosPicker(selection: $photoItem, matching: .images) {
                 Label("Read a selected photo", systemImage: "photo")
-            }.disabled(scan.busy || store.busy)
+            }.disabled(scan.busy || store.busy || watch.isActive)
             if scan.busy {
                 ProgressView(scan.status)
                 if glasses.isCapturingSnapshot { Text(glasses.cameraStatus).font(.caption) }

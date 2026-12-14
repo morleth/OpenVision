@@ -192,6 +192,10 @@ final class AudioSessionManager {
         return hasHFPInput || hasHFPOutput
     }
 
+    var isGlassesMicrophoneActive: Bool {
+        audioSession.currentRoute.inputs.contains { $0.portType == .bluetoothHFP }
+    }
+
     /// Get current audio route description
     var currentRouteDescription: String {
         let inputs = audioSession.currentRoute.inputs.map { $0.portName }.joined(separator: ", ")
