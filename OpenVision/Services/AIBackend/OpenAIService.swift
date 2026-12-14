@@ -87,6 +87,13 @@ final class OpenAIService: ObservableObject {
 
         let tools = ChatGPTSubscription.responsesTools(fromChatTools: CloudChat.toolSpecs())
         let model = settings.openAISubscriptionModel.isEmpty ? ChatGPTSubscription.defaultModel : settings.openAISubscriptionModel
+        if imageData == nil {
+            instructions += "\nNo image is attached to this request. Do not claim to see the user's current surroundings or guess visual details such as finger counts. If seeing the scene is necessary, ask the user to take a new photo. Earlier text descriptions are not a current image."
+        } else {
+            instructions += "\nAn image is attached to this request. Ground visual answers in that image, not earlier descriptions. If the relevant details are unclear or outside the frame, say so instead of guessing."
+        }
+        NSLog("[OpenAI] Subscription request: model=%@, imageAttached=%@, imageBytes=%d",
+              model, imageData == nil ? "no" : "yes", imageData?.count ?? 0)
 
         for _ in 0..<4 {
             let items = try await ChatGPTSubscription.respond(model: model, instructions: instructions, input: input, tools: tools)

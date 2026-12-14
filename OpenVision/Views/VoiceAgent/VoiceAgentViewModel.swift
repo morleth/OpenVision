@@ -36,6 +36,8 @@ final class VoiceAgentViewModel: ObservableObject {
     @Published var aiTranscript = ""
     @Published var currentToolName: String?
     @Published var errorMessage: String?
+    /// The exact JPEG used for the latest photo question, held only in memory.
+    @Published private(set) var capturedPhotoPreview: UIImage?
     /// Live Video Mode - uses Gemini Live or OpenAI Realtime for real-time audio + video
     @Published var isLiveVideoMode = false
     /// True when voice recognition is ready (audio engine running)
@@ -902,6 +904,7 @@ final class VoiceAgentViewModel: ObservableObject {
     /// Send command to AI backend
     private func sendCommand(_ command: String) async {
         let lowerCommand = command.lowercased()
+        capturedPhotoPreview = nil
 
         // "Start taking notes": handled here, before any backend, so it works the same everywhere.
         if MeetingNotesLogic.isStartCommand(command) {
@@ -1028,7 +1031,8 @@ final class VoiceAgentViewModel: ObservableObject {
                             "capture a photo", "capture photo", "snap a photo", "snap a picture",
                             "what do you see", "what are you looking at", "look at this",
                             "what's in front of me", "describe what you see", "what is this",
-                            "what am i looking at", "can you see"]
+                            "what am i looking at", "can you see",
+                            "how many fingers am i holding", "count my fingers"]
         let isPhotoCommand = photoKeywords.contains { lowerCommand.contains($0) }
 
         // Face recognition on CLOUD backends: classify via the on-device model (if loaded).
@@ -2233,6 +2237,7 @@ final class VoiceAgentViewModel: ObservableObject {
         // Send with or without image
         do {
             if let imageData = imageData {
+                capturedPhotoPreview = UIImage(data: imageData)
                 // The image is attached, so strip the "take a picture" wording — otherwise the
                 // VLM replies "I can't take photos / please provide an image" before describing.
                 let visionPrompt = visionPromptFromCommand(prompt)

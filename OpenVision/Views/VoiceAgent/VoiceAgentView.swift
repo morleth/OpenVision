@@ -15,6 +15,7 @@ struct VoiceAgentView: View {
     // MARK: - ViewModel
 
     @StateObject private var viewModel = VoiceAgentViewModel()
+    @State private var showingCapturedPhoto = false
 
     // MARK: - Observed services
     // Only the services whose @Published state the body reacts to directly. They are the same
@@ -104,6 +105,28 @@ struct VoiceAgentView: View {
         .animation(.easeInOut(duration: 0.3), value: viewModel.agentState)
         .animation(.easeInOut(duration: 0.35), value: viewModel.userTranscript.isEmpty)
         .animation(.easeInOut(duration: 0.35), value: viewModel.aiTranscript.isEmpty)
+        .sheet(isPresented: $showingCapturedPhoto) {
+            NavigationStack {
+                Group {
+                    if let image = viewModel.capturedPhotoPreview {
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFit()
+                            .padding()
+                            .accessibilityLabel("Image captured for the photo question")
+                    } else {
+                        Text("No photo for the current question.")
+                    }
+                }
+                .navigationTitle("Captured photo")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { showingCapturedPhoto = false }
+                    }
+                }
+            }
+        }
         .onAppear { viewModel.onAppear() }
         .onDisappear { viewModel.onDisappear() }
         .task {
@@ -171,6 +194,18 @@ struct VoiceAgentView: View {
             }
 
             Spacer()
+
+            if viewModel.capturedPhotoPreview != nil {
+                Button {
+                    showingCapturedPhoto = true
+                } label: {
+                    Image(systemName: "photo")
+                        .font(.title2)
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 4)
+                }
+                .accessibilityLabel("View captured photo")
+            }
 
             // Transient "Saved to Photos" / failure status after a recording finishes.
             if let status = viewModel.recordingStatus {
