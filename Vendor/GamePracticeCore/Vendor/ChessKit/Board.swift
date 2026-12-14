@@ -122,6 +122,10 @@ public struct Board: Sendable {
     {
       position.remove(enPassant.pawn)
       position.move(piece, to: end)
+      // The capture consumes the one-turn right and is a pawn move/capture.
+      position.enPassant = nil
+      position.enPassantIsPossible = false
+      position.resetHalfmoveClock()
       return process(move: Move(result: .capture(enPassant.pawn), piece: piece, start: start, end: end))
     } else {
       position.enPassant = nil  // prevent en passant on next turn

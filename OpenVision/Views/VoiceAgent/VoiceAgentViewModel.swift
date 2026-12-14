@@ -419,6 +419,7 @@ final class VoiceAgentViewModel: ObservableObject {
     }
 
     func stopSession() {
+        gameVoiceGeneration = UUID()
         cancelPendingAnswer()
         // If in live video mode, stop it first
         if isLiveVideoMode {
@@ -480,6 +481,7 @@ final class VoiceAgentViewModel: ObservableObject {
     /// quiet back to wake-word listening. The recognizer buffer is already reset by
     /// VoiceCommandService (so the stale transcript can't re-fire); here we just halt + end the turn.
     private func performFullStop() {
+        gameVoiceGeneration = UUID()
         // "Ok Vision stop" is an interruption too: the user cut the reply off. Close the turn
         // deterministically before stopping the engines — delivered-then-stopped turns finish
         // here (markSpokeDone is gated on firstAudio); a stop mid-thinking leaves the turn open

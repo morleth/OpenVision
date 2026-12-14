@@ -131,6 +131,7 @@ jobs:
           name: personal-build-diagnostics
           path: |
             dist/build.log
+            dist/game-tests.log
             DerivedData/Logs/Build/*.xcactivitylog
           retention-days: 1
           if-no-files-found: ignore

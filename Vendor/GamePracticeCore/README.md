@@ -21,8 +21,9 @@ No reference artwork or prose is bundled. Strategy facts are implemented as rule
 Vendored ChessKit library source from https://github.com/chesskit-app/chesskit-swift
 revision `03873f295bef5caabe40c10949f16b33b5d76fd2` (MIT); copyright and complete license
 are in `Vendor/ChessKit-LICENSE.txt`. No CLI or Dye dependency is included.
-Local correction: Board.updateState evaluates the active side on FEN initialization
-by treating the opposite side as the previous mover. Regression coverage includes
+Local corrections: Board.updateState evaluates the active side on FEN initialization
+by treating the opposite side as the previous mover. En-passant capture consumes its
+one-turn target and resets the halfmove clock before exporting FEN. Regression coverage includes
 FEN checkmate and stalemate, and normal sequential play.
 
 Run `swift test --package-path Vendor/GamePracticeCore -c release` from the app repo.
